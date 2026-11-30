@@ -303,16 +303,15 @@ def test_finish_cleans_the_script_on_plain_strings_without_a_pipeline():
     para = "I walked down the cold corridor and counted every locked door on the way to the end."
     calls = []
     ask = lambda lore, s: calls.append(s) or "NO"  # noqa: E731
-    out, notes = finish([("setup", para + " [S1]"), ("reveal", para), ("outro", "I left at dawn.")], ck, False,
-                        {1: "lore"}, lambda m: None, ask)
+    out, notes = finish([para + " [S1]", para, "I left at dawn."], ck, False, {1: "lore"}, lambda m: None, ask)
     assert "[S1]" not in out and out.count("counted every locked door") == 1 and "I left at dawn." in out
     assert notes and "repeat guard" in notes[0] and not calls  # ungrounded: repeat noted, Verify never asked
 
     fact = "The ship sailed in 1872 [S1]. I closed the log."
-    out, notes = finish([("reveal", fact)], ck, True, {1: "It sailed in 1872."}, lambda m: None, lambda lore, s: "NO")
+    out, notes = finish([fact], ck, True, {1: "It sailed in 1872."}, lambda m: None, lambda lore, s: "NO")
     assert "{{INVENTED: The ship sailed in 1872.}}" in out and "marked 1" in notes[0]
 
-    out, notes = finish([("reveal", fact)], ck, True, {}, lambda m: None, ask)  # no lore: tags stay, no Verify
+    out, notes = finish([fact], ck, True, {}, lambda m: None, ask)  # grounded, no lore: tags stay, no Verify
     assert out == fact and notes == [] and not calls
 
 
@@ -434,17 +433,17 @@ def test_hook_and_ending_examples_prefer_narration_and_the_library_over_book_cha
     assert got[:2] == ["own story", "library hook"] and got[2:] == ["Chapter 0", "Chapter 1"]
 
 
-def test_finish_keeps_pause_only_in_the_reveal_and_climax():
-    from ragscript.pipeline import finish
-    ck = config.load()["checks"]
-    parts = ["I walked in.\n\n[PAUSE] It was a gate.", "The lamp went out. [PAUSE] A shape stood there.",
-             "I ran.\n\n[PAUSE]\n\nIt was over."]
-    out, _ = finish(list(zip(["setup", "reveal", "outro"], parts)), ck, False, {}, lambda m: None, None)
-    assert out.count("[PAUSE]") == 1 and "[PAUSE] A shape stood there." in out
-    assert "It was a gate." in out and "It was over." in out  # the words stay, only the cue goes
-    climax = [("climax", p) for p in parts]  # every section a pause beat: all three cues stay
-    assert finish(climax, ck, False, {}, lambda m: None, None)[0].count("[PAUSE]") == 3
-
+def test_the_pause_rule_lives_in_one_module():
+    from ragscript import genre, pauses
+    cfg = config.load()
+    sections = [("setup", "I walked in.\n\n[PAUSE] It was a gate."), ("reveal", "The lamp went out. [PAUSE] A shape."),
+                ("outro", "I ran.\n\n[PAUSE]\n\nIt was over.")]
+    kept = pauses.keep(sections, cfg)
+    assert [t.count("[PAUSE]") for t in kept] == [0, 1, 0]  # only the reveal keeps its cue
+    assert "It was a gate." in kept[0] and "It was over." in kept[2]  # the words stay, only the cue goes
+    assert "reveal and climax" in genre.common_rule(cfg)  # the prompt names the same beats the code keeps
+    assert pauses.over_limit("[PAUSE] a [PAUSE] b", cfg) == 1 and pauses.over_limit("[PAUSE] a", cfg) == 0
+    assert pauses.halting("x " + "[PAUSE] y " * 11, 5, cfg) and pauses.halting("[PAUSE] y", 5, cfg) is None
 
 def test_the_hooks_library_is_tagged_as_its_own_kind_at_ingest(tmp_path, monkeypatch):
     from ragscript.store import Store

@@ -5,7 +5,7 @@ import logging
 import re
 from dataclasses import asdict, dataclass, field
 
-from . import checks, chunking, config, grounding, logic, prompts, report, vram
+from . import checks, chunking, config, grounding, logic, pauses, prompts, report, vram
 from . import genre as genre_pack
 from .draft import Drafter, pick
 from .ingest import Ingest
@@ -106,14 +106,12 @@ def build_outline(ask_json, cfg, total, notes=None):
     return str(data.get("narrator", "")).replace("_", " "), beats  # snake_case in the bible ("glove_grip") reached the story
 
 
-def finish(sections, ck, grounded, cited_text, stage, ask_verify):
-    """(finished narration, notes for Checks) from the refined sections, given as (beat name, text) pairs, in this
-    order: [PAUSE] kept only in the `checks.pause_beats` sections, join and tidy, the last repeat guard, the tic
-    trim, [S#] tags removed for ungrounded genres (the model leaks them), then Verify for grounded genres with lore.
-    ask_verify(lore, sentence) answers YES/NO; it is only called for grounded genres with lore."""
+def finish(parts, ck, grounded, cited_text, stage, ask_verify):
+    """(finished narration, notes for Checks) from the refined section texts, in this order: join and tidy, the last
+    repeat guard, the tic trim, [S#] tags removed for ungrounded genres (the model leaks them), then Verify for
+    grounded genres with lore. ask_verify(lore, sentence) answers YES/NO; it is only called for grounded genres with
+    lore. The [PAUSE] rule is applied before this, by pauses.keep."""
     notes = []
-    # the model put a [PAUSE] in nearly every section, so it stopped marking a reveal
-    parts = [t if b in ck["pause_beats"] else re.sub(r"[ \t]*\[PAUSE\][ \t]*", " ", t) for b, t in sections]
     script = checks.tidy("\n\n".join(p for p in parts if p))
     safe = checks.dedupe(script, ck)  # final safety net: nothing repeated may reach the output
     if lost := checks.spoken_count(script) - checks.spoken_count(safe):
@@ -221,8 +219,9 @@ class Pipeline:
 
         sections = self.drafter.draft(story, beats, ledger, outline_txt, stage)
         parts = self.refiner.run(sections, story, stage)
-        finished = [(b.beat, p) for (b, _), p in zip(sections, parts, strict=True)]  # refine keeps one part per beat
-        script, finish_notes = finish(finished, self.cfg["checks"], g.grounded, ledger.cited_text, stage,
+        # refine keeps one part per beat; strict, so a mismatch fails instead of misplacing the pause rule
+        parts = pauses.keep([(b.beat, p) for (b, _), p in zip(sections, parts, strict=True)], self.cfg)
+        script, finish_notes = finish(parts, self.cfg["checks"], g.grounded, ledger.cited_text, stage,
                                       lambda lore, sent: self._ask("verify", dict(lore=lore, sentence=sent),
                                                                    temperature=0.0, max_tokens=5))
         notes += finish_notes

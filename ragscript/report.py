@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import checks, config, grounding, logic
+from . import checks, config, grounding, logic, pauses
 from .grounding import clean_narration
 
 
@@ -103,9 +103,8 @@ def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, 
     if r.repeated_outside_setting > ck["repeat_flag"]:
         r.flags.append(f"{r.repeated_outside_setting:.1%} of the script repeats phrases that are not part of the setting "
                        "(real repetition: vary or cut them)")
-    limit = cfg["style"]["max_pauses_per_minute"]
-    if r.pauses_per_minute > limit:
-        r.flags.append(f"{r.pause_cues} [PAUSE] cues in {minutes} minutes: more than {limit} a minute reads as halting")
+    if halt := pauses.halting(script, minutes, cfg):
+        r.flags.append(halt)
     return r
 
 

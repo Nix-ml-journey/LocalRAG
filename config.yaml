@@ -41,6 +41,7 @@ style:                      # narration targets: the prompts and the checks both
   sentence_words: [12, 16]  # average spoken words per sentence
   max_pause_per_section: 1  # [PAUSE] cues allowed in one section
   max_pauses_per_minute: 2  # more [PAUSE] cues than this a minute is reported as halting
+  pause_beats: [reveal, climax]  # [PAUSE] is kept only in these sections (ragscript/pauses.py removes the rest)
 
 checks:
   ngram: 5
@@ -62,7 +63,6 @@ checks:
   repeat_flag: 0.03         # a script repeating more than this share of phrases outside the setting words is flagged
   motif_max: 4              # a detail may return this often in the script; more is flagged (the same wording twice is listed)
   wording_max: 2            # a phrase that returns in the same words more often than this is rewritten away (also a detail's name)
-  pause_beats: [reveal, climax]  # [PAUSE] is kept only in these sections; the model put one in nearly every section
   trim_words: [heavy, rhythmic, deliberate, steady, metallic]   # tic modifiers: kept trim_keep times in the finished script, later ones before a noun are cut
   trim_keep: 2
   crowd_min: 5              # a crutch word (5+ letters) is used this often in the script ...

@@ -6,7 +6,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
-from . import checks, grounding, logic
+from . import checks, grounding, logic, pauses
 from .text import spoken_words
 
 
@@ -93,10 +93,10 @@ def final_issues(text, earlier, cfg, banned):
     """Reasons a finished section is worth rewriting (empty list = fine): the draft checks on repeats and banned
     phrases, plus cue and tense problems."""
     ck, out = cfg["checks"], _repeat_issues(text, earlier, cfg["checks"]) + _banned_issues(text, banned)
-    limit = cfg["style"]["max_pause_per_section"]
-    if (pauses := text.count("[PAUSE]")) > limit:
-        out.append(Issue("pause", f"it has {pauses} [PAUSE] cues; keep {limit} at most, right before a reveal",
-                         f"{pauses} cues"))
+    if extra := pauses.over_limit(text, cfg):
+        limit = cfg["style"]["max_pause_per_section"]
+        out.append(Issue("pause", f"it has {limit + extra} [PAUSE] cues; keep {limit} at most, right before a reveal",
+                         f"{limit + extra} cues"))
     if checks.mixed_tense(text, ck):
         out.append(Issue("tense", "it is not in the past tense (it uses the present tense); rewrite everything in the past tense"))
     return out
