@@ -10,6 +10,7 @@ python app.py                                          # Gradio UI at http://127
 python cli.py eval [--retrieval-only]                  # the 17 briefs in eval/briefs.yaml; a full run adds the script metrics
 python cli.py eval --ids b01,b03,b08 --minutes 5 --label NAME   # quick regression: 3 real scripts -> output/NAME/ + stats.json
 python cli.py compare NAME_A NAME_B                    # which of two eval runs wrote the better scripts (pairwise, order swapped)
+python -c "from ragscript import config, report; print(report.measure_saved('output/NAME/FILE.md', config.load()))"   # measure a saved script again with the current checks
 python -m eval.lore_check data/history/lore_*.md       # before ingesting lore: garbled text, front matter, length, names and years seen once
 pip install -r requirements-dev.txt && python -m pytest tests   # model-free self-checks
 ```
