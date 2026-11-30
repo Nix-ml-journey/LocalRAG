@@ -40,6 +40,7 @@ Measured on this machine (`num_ctx` 16384). Single runs; quality metrics swing a
 | Second set of ten (`b18`-`b27`: four Machen-style horror, three War of the Worlds sci-fi, three history), 5 min | accuracy 97.7%, repeats 2.3% (1.5% outside the setting words), sentences 15.4 words, no tense switches; retrieval hit 9 of 10; my reader score 15.9 of 30 (range 12-20). The sci-fi scripts score lowest: they drift into modern settings (trucks, phones, a London flat) instead of Wells's period |
 | Six briefs from the two biggest genres (horror `b01 b02 b10 b16`, fantasy `b06 b07`), 5 min | accuracy 98.0%, repeats 1.9% (0.6% outside the setting words), sentences 15.9 words; retrieval hit 5 of 6; my reader score 18.0 of 30 (range 17-21), in line with the first ten |
 | History 5-min script with Verify | 722 words (96.3%), repeats 4.3%, 14 sentences marked `{{INVENTED}}` |
+| History 5-min script after the latest fixes ("The Mary Celeste", `--hook 1`) | 748 words (99.7%), repeats 2.6% (0.5% outside the setting words), sentences 15.0 words, no source overlap; Verify marked 11 sentences `{{INVENTED}}` (one a wrong-year claim) and stayed under its 40-check limit; about 5 min, peak VRAM 11.6 GB |
 | Speed | about 2.5-7 min per 5-min script (about 1 more with the ending choice); decode-bound at ~40-45 tokens/s |
 | Offline tests (no GPU, no Ollama) | 123 pass, including an end-to-end repeat guard that fails if the dedupe is removed |
 
