@@ -27,6 +27,7 @@ retrieval:
   candidates: 30            # per retriever (dense, BM25) before fusion
   rrf_k: 60
   final_k: 4                # chunks passed to the LLM per collection
+  book_examples: 1          # of the final_k style examples, at most this many from books (form: script files fill the rest)
 
 chunking:
   min_tokens: 300

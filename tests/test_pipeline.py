@@ -321,3 +321,44 @@ def test_the_trace_keeps_the_budget_each_section_was_written_for(tmp_path):
     trace = json.loads(r["path"].with_suffix(".trace.json").read_text(encoding="utf-8"))
     assert len(trace["budgets"]) == len(trace["outline"]) and all(w > 0 for w in trace["budgets"])
     assert len(trace["measure"]["refs"]) == len(set(trace["measure"]["refs"]))  # each chunk once
+
+
+def test_narration_scripts_are_found_apart_from_books(tmp_path, monkeypatch):
+    from ragscript.store import Store
+    cfg = ingest_cfg(tmp_path)
+    (tmp_path / "data/horror").mkdir(parents=True)
+    book, script = "---\nsubgenre: s\ntone: t\npov: first\n---\n", "---\nsubgenre: s\ntone: t\npov: first\nform: script\n---\n"
+    (tmp_path / "data/horror/novel.txt").write_text(book + "The tide rose over the pier. " * 60, encoding="utf-8")
+    (tmp_path / "data/horror/other.txt").write_text(book + "A gull cried. " * 60, encoding="utf-8")  # BM25 needs 3 docs
+    (tmp_path / "data/horror/horror_pier.md").write_text(script + "## Hook\nI watched the tide rise over the pier.\n",
+                                                         encoding="utf-8")
+    st = Store(cfg)
+    monkeypatch.setattr(st, "embed", lambda texts: [[1.0, 0.0] for _ in texts])
+    Ingest(st, cfg).run(lambda text: "{}")
+    hits = st.lexical("scripts", "watched", 5, "horror", form="script")  # in one doc: BM25 gives words in both a negative weight
+    assert [h["meta"]["source"] for h in hits] == ["horror/horror_pier.md"]
+    assert not st.lexical("scripts", "watched", 5, "horror", form="book")
+    assert Store.where("horror", "hook", "script") == {"$and": [{"genre": {"$in": ["horror", "any"]}},
+                                                                {"beat": "hook"}, {"form": "script"}]}
+    assert not Store.matches({"genre": "horror"}, "horror", form="script")
+
+
+def test_style_examples_are_mostly_scripts_with_one_book_for_period():
+    from ragscript.draft import Drafter
+    cfg = config.load()
+    script = lambda i: {"id": f"s{i}", "text": f"script {i}", "meta": {"form": "script"}}  # noqa: E731
+    book = lambda i: {"id": f"b{i}", "text": f"book {i}", "meta": {}}  # noqa: E731
+
+    class R:
+        def __init__(self, n_scripts):
+            self.n = n_scripts
+
+        def search(self, coll, q, genre, beat=None, k=4, form=None):
+            pool = [script(i) for i in range(self.n)] if form == "script" else (
+                [book(i) for i in range(8)] + [script(i) for i in range(self.n)])
+            return pool[:k]
+
+    texts = lambda r: [c["text"] for c in Drafter(r, None, None, cfg, [])._style("q", "horror", "hook", 4)]  # noqa: E731
+    assert texts(R(5)) == ["script 0", "script 1", "script 2", "book 0"]
+    assert texts(R(1)) == ["script 0", "book 0", "book 1", "book 2"]  # too few scripts: books fill the rest
+    assert texts(R(0)) == ["book 0", "book 1", "book 2", "book 3"]  # a genre with no scripts works as before

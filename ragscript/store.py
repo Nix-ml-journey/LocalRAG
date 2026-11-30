@@ -75,17 +75,19 @@ class Store:
                 for i, d, m, x in zip(r["ids"][0], r["documents"][0], r["metadatas"][0], r["distances"][0])]
 
     @staticmethod
-    def where(genre, beat=None):
-        """The Chroma filter for `genre` (plus the shared "any" genre) and optionally one beat. `matches` below is
-        the same filter as a Python test; the two live side by side so they cannot drift apart."""
-        w = {"genre": {"$in": [genre, "any"]}}
-        return {"$and": [w, {"beat": beat}]} if beat else w
+    def where(genre, beat=None, form=None):
+        """The Chroma filter for `genre` (plus the shared "any" genre), optionally one beat and one `form` ("script"
+        for the narration examples). `matches` below is the same filter as a Python test; the two live side by side
+        so they cannot drift apart."""
+        parts = [{"genre": {"$in": [genre, "any"]}}] + [{k: v} for k, v in (("beat", beat), ("form", form)) if v]
+        return {"$and": parts} if len(parts) > 1 else parts[0]
 
     @staticmethod
-    def matches(meta, genre, beat=None):
-        return meta.get("genre") in (genre, "any") and (not beat or meta.get("beat") == beat)
+    def matches(meta, genre, beat=None, form=None):
+        return (meta.get("genre") in (genre, "any") and (not beat or meta.get("beat") == beat)
+                and (not form or meta.get("form") == form))
 
-    def lexical(self, name, query, n, genre, beat=None):
+    def lexical(self, name, query, n, genre, beat=None, form=None):
         """BM25 matches of one collection for the same filter as `where`: [{id, text, meta}], best first."""
         if name not in self._bm25:
             d = self.cols[name].get()
@@ -95,7 +97,7 @@ class Store:
         if bm is None:
             return []
         scores = bm.get_scores(tok(query))
-        top = sorted((j for j in range(len(ids)) if scores[j] > 0 and self.matches(metas[j], genre, beat)),
+        top = sorted((j for j in range(len(ids)) if scores[j] > 0 and self.matches(metas[j], genre, beat, form)),
                      key=lambda j: -scores[j])[:n]
         return [{"id": ids[j], "text": texts[j], "meta": metas[j]} for j in top]
 
@@ -104,15 +106,15 @@ class Retriever:
     def __init__(self, store, cfg):
         self.store, self.cfg = store, cfg
 
-    def search(self, coll, query, genre, beat=None, k=None):
+    def search(self, coll, query, genre, beat=None, k=None, form=None):
         r = self.cfg["retrieval"]
         k = k or r["final_k"]
         col = self.store.cols[coll]
         if col.count() == 0:
             return []
         dense = [{"id": d["id"], "text": d["text"], "meta": d["meta"]}
-                 for d in self.store.dense(col, query, r["candidates"], Store.where(genre, beat))]
-        lexical = self.store.lexical(coll, query, r["candidates"], genre, beat)
+                 for d in self.store.dense(col, query, r["candidates"], Store.where(genre, beat, form))]
+        lexical = self.store.lexical(coll, query, r["candidates"], genre, beat, form)
         docs = {d["id"]: d for d in dense + lexical}
 
         fused = {}

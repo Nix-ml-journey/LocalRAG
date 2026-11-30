@@ -18,13 +18,15 @@ flowchart LR
     F --> V[Verify facts<br/>grounded genres]
     V --> M[Markdown: titles, thumbnails,<br/>script, chapters, tags, checks]
 ```
-- **Retrieval:** three collections (`scripts` for style, `lore` for facts, `hooks`), each searched with dense vectors (bge-m3) and BM25, merged by reciprocal rank fusion, and filtered by genre and story beat.
+- **Retrieval:** three collections (`scripts` for style, `lore` for facts, `hooks`), each searched with dense vectors (bge-m3) and BM25, merged by reciprocal rank fusion, and filtered by genre and story beat. Style examples come mainly from narration scripts (front matter `form: script`): three per beat, plus one book chunk for period and voice.
 - **A planned story:** the outline gives every beat a word budget, a place, what the narrator looks at, one new event and a recurring detail, and it plants the ending early. Code checks the outline for holes and asks for up to two repairs.
 - **Checks that catch what a small model misses:** a tracker call writes where the narrator is and what they hold in each section, a critic call compares those lines, and code checks add dropped objects used again and details that come back too often; the weakest section (and every section with an over-used detail) is rewritten, and a fix is dropped if a second look finds more holes than before. The critic's holes in the ending go to the ending rewrite, and one rule (`Refiner.gate`) decides whether any rewrite is kept, measuring old and new text the same way. After the ending is chosen, crutch words and phrases that return in the same words are rewritten, and the last tics are trimmed by rule.
 - **Guards:** repeated and retold paragraphs are removed, and the length is steered to within 5% of the target.
 - **Grounded history:** facts are tagged `[S#]` to their lore chunk, invented details are wrapped as `{{INVENTED: ...}}`, and a Verify step re-checks them.
 
-**Latest update:** a code review of the logic checks fixed a rewrite rule that let a section trade logic holes for a new tense error, an ending check that named verbs ("went") instead of the new object, and "invented" being counted as a spoken word; the tense check now counts any verb after "I" and flags present tense throughout; a saved script can be measured again from its trace (`report.measure_saved`). On ten briefs the judge calls the result even with the previous code, with fewer repeats (table below). qwen3:14b was tested as the writer and rejected ([design decisions](docs/design-decisions.md)).
+**Latest update:** style examples now come mainly from first-person narration scripts instead of books. Before, about 95% of the examples a beat was shown were book prose (history scripts were shown an Antarctic memoir). With 32 narration scripts (4 new per genre, the original 8 corrected to past tense), the judge preferred the new scripts on 8 of 10 briefs, 35 criteria to 10, Ending 8-0 and Prose 6-2 (table below). This is the first change the judge clearly prefers.
+
+**Before that:** a code review of the logic checks fixed a rewrite rule that let a section trade logic holes for a new tense error, an ending check that named verbs ("went") instead of the new object, and "invented" being counted as a spoken word; the tense check now counts any verb after "I" and flags present tense throughout; a saved script can be measured again from its trace (`report.measure_saved`). On ten briefs the judge calls the result even with the previous code, with fewer repeats (table below). qwen3:14b was tested as the writer and rejected ([design decisions](docs/design-decisions.md)).
 
 **Earlier fixes:** genre folders such as `data/True Crime/` are now found by `--genre "true crime"`; only `lore_*` files count as lore; `write --hook` takes the hook text `hooks` printed; Verify says when it hit its 40-sentence limit; one unreadable file no longer stops `ingest`; packaging retries when the model returns titles or tags as text instead of a list. See the [guide](docs/guide.md).
 
@@ -44,16 +46,17 @@ Measured on this machine (`num_ctx` 16384). Single runs; quality metrics swing a
 | History 5-min script with Verify | 722 words (96.3%), repeats 4.3%, 14 sentences marked `{{INVENTED}}` |
 | History 5-min script after the latest fixes ("The Mary Celeste", `--hook 1`) | 748 words (99.7%), repeats 2.6% (0.5% outside the setting words), sentences 15.0 words, no source overlap; Verify marked 11 sentences `{{INVENTED}}` (one a wrong-year claim) and stayed under its 40-check limit; about 5 min, peak VRAM 11.6 GB |
 | Ten briefs after the logic fixes and the refactor, 5 min, judged against the ten above (`cli.py compare`) | accuracy 98.1%, repeats 1.5% (0.6% outside the setting words), phrases returning in the same words 0.6 per script (1.5 before), sentences 16.0 words, no tense problems; retrieval hit 9 of 10. Judge: 3 wins each and 4 ties overall, Logic 3-2, Ending 3-3; the order swap changed 28 of 60 answers, so quality is level. About 3.5 min per script, peak VRAM 11.4 GB |
+| Ten briefs with narration-script style examples (3 scripts + 1 book chunk per beat), 5 min, judged against the run above | judge: 8 of 10 briefs to 1 (1 tie), 35 criteria to 10 (15 ties), Ending 8-0, Prose 6-2, Logic 5-4; on 4 briefs the order swap changed no answer. Accuracy 98.5%, sentences 15.4 words (16.0 before), repeats 1.8% (0.8% outside the setting words), no passage copied from a source, no tense problems; peak VRAM 11.7 GB. One run, and the new examples and the judge are both machine-written, so read a few scripts before trusting the margin |
 | qwen3:14b as the writer, same ten briefs (rejected) | the gemma4:12b scripts won 43 criteria to 5; three of ten qwen scripts broke the past-tense rule; peak VRAM 15.8 GB, over the 14.5 GB budget |
 | Speed | about 2.5-7 min per 5-min script (about 1 more with the ending choice); decode-bound at ~40-45 tokens/s |
-| Offline tests (no GPU, no Ollama) | 132 pass, including an end-to-end repeat guard that fails if the dedupe is removed |
+| Offline tests (no GPU, no Ollama) | 134 pass, including an end-to-end repeat guard that fails if the dedupe is removed |
 
 Unedited excerpt (history, "The Mary Celeste", gemma4:12b; `{{INVENTED}}` marks claims the lore does not support, `[S1]` marks facts that do):
 > On December 4, 1872, the *Dei Gratia* spotted her sailing erratically in the Atlantic [S1]. No one answered their signals, and a boarding party found the ship completely deserted [S1].
 > {{INVENTED: The captain's log ended abruptly, leaving a haunting void in the official record.}}
 
 ## Quick start
-Needs Python 3.11 to 3.13 and [Ollama](https://ollama.com). **Data is not included:** put your own `.txt .md .docx .pdf .epub` files in `data/<genre>/` (for example `data/horror/`), name fact notes `lore_*.md` (with the underscore), and use only text you have the right to use.
+Needs Python 3.11 to 3.13 and [Ollama](https://ollama.com). **Data is not included:** put your own `.txt .md .docx .pdf .epub` files in `data/<genre>/` (for example `data/horror/`), name fact notes `lore_*.md` (with the underscore), mark first-person narration scripts with front matter `form: script` (they become the main style examples), and use only text you have the right to use.
 
 ```powershell
 .\setup.ps1                  # venv, CPU torch, requirements, ollama pull gemma4:12b

@@ -29,8 +29,7 @@ class Drafter:
             b = replace(b, words=budgets[i])
             k = self.k()  # re-read each beat: an OOM retry may have halved num_ctx
             q = f"{b.title} {b.summary}"
-            examples = (self.ret.search("scripts", q, genre.slug, beat=b.beat, k=k)
-                        or self.ret.search("scripts", q, genre.slug, k=k))
+            examples = self._style(q, genre.slug, b.beat, k)
             if b.beat == "outro":  # use the endings library for the last beat
                 examples += self.ret.search("hooks", q, genre.slug, beat="ending", k=k)
             lore = self.ret.search("lore", f"{story.brief} {q}", genre.slug, k=k)
@@ -65,6 +64,17 @@ class Drafter:
                 summary = self.ask("summary", dict(previous_summary=summary, new_text=text),
                                    temperature=0.2, max_tokens=300)
         return sections
+
+    def _style(self, q, genre, beat, k):
+        """`k` style examples for one beat: narration scripts (front matter `form: script`) first, then book chunks
+        for period and voice, at most `retrieval.book_examples` of them unless scripts run short. Books outnumbered
+        the scripts about 100 to 1, so a plain search gave 95% book prose. Each kind prefers this beat's chunks."""
+        def find(form=None, n=k):
+            return (self.ret.search("scripts", q, genre, beat=beat, k=n, form=form)
+                    or self.ret.search("scripts", q, genre, k=n, form=form))
+        scripts = find("script")[:k - min(self.cfg["retrieval"]["book_examples"], k - 1)]
+        books = [c for c in find(n=2 * k) if c["meta"].get("form") != "script"]
+        return scripts + books[:k - len(scripts)]
 
     @staticmethod
     def _rebudget(rest, sections, total):

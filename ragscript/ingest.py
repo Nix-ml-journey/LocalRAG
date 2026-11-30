@@ -29,7 +29,7 @@ def file_meta(rel: str, fm: dict, text: str, h: str, state: dict, llm_fn):
     parts = rel.split("/")
     # the same slug `genre.load` searches with: data/True Crime/ must match --genre "true crime"
     meta = {"genre": "any" if parts[0] == "hooks" else slugify(parts[0]), "source": rel}
-    for k in TAG_KEYS + ("views", "retention"):
+    for k in TAG_KEYS + ("views", "retention", "form"):  # form: script marks a narration example, not a book
         if fm.get(k) is not None:
             meta[k] = fm[k]
     if parts[0] != "hooks" and any(k not in meta for k in TAG_KEYS):
