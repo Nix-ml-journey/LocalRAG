@@ -9,6 +9,11 @@ def test_cue_tense_and_crutch_word_checks():
     assert checks.mixed_tense("I walked in. I saw it. I knew. I see the door. I hear it. I feel cold.", CK)
     assert not checks.mixed_tense("I walked in. I saw it. I knew. I found the key. She runs.", CK)
     assert not checks.mixed_tense("She walked in and saw him.", CK)  # third person never fires
+    # present tense throughout breaks the past-tense rule too (a mix-only test let qwen3:14b's scripts pass)
+    assert checks.mixed_tense("I work nights. I see the machine. I hear it print. I take the slip. I walk on.", CK)
+    # any verb counts, not a fixed list ("lean", "keep" were missed); "put", "read" and adverbs show no tense
+    assert checks.tense_mix("I lean in. I keep it. I leaned. I kept it. I put it down. I slowly read.") == (2, 2)
+    assert not checks.mixed_tense("I put it down. I read the log. I never slept. I quickly hid it. I didn't look.", CK)
     text = " ".join(["The heavy door shut."] * 6 + ["Then silence fell over everything we owned here."] * 2)
     assert checks.overused_words(text, CK)[0][0] == "heavy"
 

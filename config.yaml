@@ -56,8 +56,8 @@ checks:
   dedupe_sentence: 0.7      # ... or a sentence (of dedupe_min_words+ words) over this share
   dedupe_min_words: 6
   polish_repeat_slack: 0.05 # a polished section is rejected if its repeated-phrase rate rose by more than this
-  tense_floor: 3            # a narrator switched tense when both tenses appear this often ...
-  tense_share: 0.2          # ... and the rarer one is this share of all first-person verbs
+  tense_floor: 3            # the narration is not in the past tense when present-tense "I" verbs appear this often ...
+  tense_share: 0.2          # ... and make up this share of all first-person verbs (a switch, or present throughout)
   repeat_flag: 0.03         # a script repeating more than this share of phrases outside the setting words is flagged
   motif_max: 4              # a detail may return this often in the script; more is flagged (the same wording twice is listed)
   wording_max: 2            # a phrase that returns in the same words more often than this is rewritten away

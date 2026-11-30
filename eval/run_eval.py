@@ -106,7 +106,7 @@ def run(retrieval_only=False, ids=None, minutes=None, label=None):
             if dest:
                 shutil.copy(r["path"], dest / r["path"].name)
             line += (f" words={s.words}/{s.target_words} rep={s.repeated_phrase_rate:.1%}"
-                     f" pauses/min={s.pauses_per_minute:.1f} tense={'MIXED' if s.mixed_tense else 'ok'}"
+                     f" pauses/min={s.pauses_per_minute:.1f} tense={'NOT-PAST' if s.mixed_tense else 'ok'}"
                      f" sent={s.avg_sentence_words} rep-outside={s.repeated_outside_setting:.1%}"
                      f" same-words={len(s.repeated_wording)} over-limit={_over_limit(s)}")
         print(line, flush=True)
@@ -117,7 +117,7 @@ def run(retrieval_only=False, ids=None, minutes=None, label=None):
         print(f"Repeated-phrase rate (mean): {statistics.mean(s.repeated_phrase_rate for s in reports):.1%}   "
               f"outside the setting words: {statistics.mean(s.repeated_outside_setting for s in reports):.1%}")
         print(f"[PAUSE] cues per minute (mean): {statistics.mean(s.pauses_per_minute for s in reports):.1f}   "
-              f"scripts with mixed tense: {sum(s.mixed_tense for s in reports)}/{len(reports)}   "
+              f"scripts not in the past tense: {sum(s.mixed_tense for s in reports)}/{len(reports)}   "
               f"sentence length (mean): {statistics.mean(s.avg_sentence_words for s in reports):.1f} words")
         same_words = statistics.mean(len(s.repeated_wording) for s in reports)
         print(f"Details returning in the same words (mean per script): {same_words:.1f}   "

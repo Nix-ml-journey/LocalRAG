@@ -185,34 +185,43 @@ def repeated_rate(text, n) -> float:
     return sum(v for v in c.values() if v > 1) / len(grams)
 
 
-_PRESENT = (
-    r"am|see|hear|feel|walk|stand|look|know|think|find|kick|reach|"
-    r"run|take|go|watch|step|move|have|can|do|don't|cannot|stare|"
-    r"wipe|open|close|hold|turn|pull|push|follow|wait|listen|say|ask|"
-    r"tell|try|want|need|notice|realize"
-)
-_PAST = (
-    r"was|saw|heard|felt|walked|stood|looked|knew|thought|found|kicked|reached|"
-    r"ran|took|went|watched|stepped|moved|had|could|did|didn't|couldn't|stared|"
-    r"wiped|opened|closed|held|turned|pulled|pushed|followed|waited|listened|said|asked|"
-    r"told|tried|wanted|needed|noticed|realized"
-)
+_PAST_IRREGULAR = set("""was were had did could would began broke brought built bought caught chose came dealt dug drew
+drank drove ate fell fed felt fought found fled flew forgot froze got gave went grew hung heard hid held kept knelt knew
+laid led left lent lay lit lost made meant met paid ran rang rose said saw sought sold sent shook shone shot shrank sang
+sank sat slept slid spoke spent spun stood stole stuck stung struck swore swept swam swung took taught tore told thought
+threw understood woke wore wept won wound wrote bit blew bent bound bred clung crept forgave forbade leapt overheard rode
+sprang strode strove trod withdrew dreamt burnt spat""".split())
+# a word after "I" that shows no tense: an adverb, a modal, or a verb whose past is spelt like its present
+_NO_TENSE = set("""never still just also only always finally then even almost barely suddenly slowly quickly again
+should might must too alone myself once ever nearly simply soon instinctively immediately really already
+put set let read hit cut shut cast hurt spread quit cost burst""".split())
 
 
 def tense_mix(text):
-    """(present, past) counts of first-person verbs ("I see" / "I saw"). A narrator who uses both in meaningful
-    numbers switched tense; the heuristic only looks at "I" + verb, so it never fires on third-person scripts."""
+    """(present, past) counts of first-person verbs ("I see" / "I saw"). Any word after "I" counts: past when it ends
+    in -ed, is an irregular past or a past negative ("didn"); no tense when it is in _NO_TENSE or ends in -ly; present
+    otherwise. A fixed list of present verbs missed "I work", "I lean". Only "I" + verb is read, so it never fires on
+    third-person scripts."""
     # quoted speech keeps its own tense ("I don't know," she said), so only the narration is counted
     plain = re.sub(r"[“\"][^”\"]*[”\"]", " ", unmark(CUE.sub(" ", text)))
-    pres = len(re.findall(rf"\bI (?:{_PRESENT})\b", plain))
-    past = len(re.findall(rf"\bI (?:{_PAST})\b", plain))
+    pres = past = 0
+    for w in re.findall(r"\bI (\w+)", plain):
+        w = w.lower()
+        if w in _NO_TENSE or w.endswith("ly"):
+            continue
+        if w in _PAST_IRREGULAR or w.endswith("ed") or w in ("couldn", "didn", "wasn", "wouldn", "hadn", "weren"):
+            past += 1
+        else:
+            pres += 1
     return pres, past
 
 
 def mixed_tense(text, ck) -> bool:
+    """True when the narration is not in the past tense the rules ask for: it switches to the present or stays in it.
+    A test for a mix alone (the rarer tense over a share) let a script written in the present throughout pass. The
+    name stays for the saved stats.json files."""
     pres, past = tense_mix(text)
-    rarer = min(pres, past)
-    return rarer >= ck["tense_floor"] and rarer / (pres + past) >= ck["tense_share"]
+    return pres >= ck["tense_floor"] and pres / (pres + past) >= ck["tense_share"]
 
 
 STOP = set("""about above after again against along also always another around because before behind being below between

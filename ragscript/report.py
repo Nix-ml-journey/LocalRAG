@@ -64,7 +64,7 @@ def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, 
         detail_returns=logic.detail_returns(script, details),
         repeated_outside_setting=round(checks.repeated_rate_outside(script, ck["repeated_ngram"], setting), 4))
     if r.mixed_tense:
-        r.flags.append("**Tense switches between past and present in the narration (check before recording).**")
+        r.flags.append("**The narration is not in the past tense: it switches to the present or stays in it (check before recording).**")
     if over := [p for p, n in r.repeated_wording if n > r.motif_limit]:
         r.flags.append(f"A detail returned in the same words more than {r.motif_limit} times: " + "; ".join(over))
     if over := [f"{n} ({c})" for n, c in r.detail_returns if c > r.motif_limit]:

@@ -97,7 +97,7 @@ def final_issues(text, earlier, cfg, banned):
         out.append(Issue("pause", f"it has {pauses} [PAUSE] cues; keep {limit} at most, right before a reveal",
                          f"{pauses} cues"))
     if checks.mixed_tense(text, ck):
-        out.append(Issue("tense", "it switches between past and present tense; rewrite everything in the past tense"))
+        out.append(Issue("tense", "it is not in the past tense (it uses the present tense); rewrite everything in the past tense"))
     return out
 
 
