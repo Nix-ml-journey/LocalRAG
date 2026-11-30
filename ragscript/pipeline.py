@@ -71,14 +71,20 @@ def _valid_package(d):
         raise ValueError("titles, thumbnails and tags must be lists")
 
 
-def name_details(narrator, beats):
+def name_details(narrator, beats, trim=()):
     """A beat whose detail is labelled "Detail 2: ..." takes the name of the narrator's second fixed detail, so the
-    detail checks (returns, over-use) look for a real word instead of "detail". No model call."""
+    detail checks (returns, over-use) look for a real word instead of "detail". The `trim` words (checks.trim_words)
+    are removed from the names: the outline made "heavy brass key" a detail to bring back four times, spreading the
+    tic the finished script trims. No model call."""
     named = {int(n): re.sub(r"(?i)^(?:the|a|an)\s+", "", t).strip()
              for n, t in re.findall(r"(?i)detail\s*(\d)\s*:\s*([^;\n]+)", narrator)}
     for b in beats:
         if (m := re.match(r"(?i)\s*detail\s*(\d)\s*:\s*(.*)", b.detail)) and int(m.group(1)) in named:
             b.detail = f"{named[int(m.group(1))]}: {m.group(2)}"
+        if trim:
+            name, sep, rest = b.detail.partition(":")
+            name = re.sub(rf"(?i)\b(?:{'|'.join(map(re.escape, trim))})\b[ \t]*", "", name).strip()
+            b.detail = name + sep + rest if name else b.detail  # a name that was only a tic word stays as it was
 
 
 def build_outline(ask_json, cfg, total, notes=None):
@@ -92,7 +98,7 @@ def build_outline(ask_json, cfg, total, notes=None):
         raise RuntimeError("could not get a valid outline from the model; try again or switch model")
     limit, beats = cfg["checks"]["motif_max"], data["beats"]
     beats[-1].plant = ""  # the outro holds the payoff; a plant copied there is no early setup, so it must not count as one
-    name_details(str(data.get("narrator", "")), beats)
+    name_details(str(data.get("narrator", "")), beats, cfg["checks"]["trim_words"])
     logic.fill_sees(beats)
     for _ in range(2):  # up to two repairs, each kept only if it has fewer holes
         if not (issues := logic.outline_issues(beats, limit)):
@@ -102,7 +108,7 @@ def build_outline(ask_json, cfg, total, notes=None):
                               "complete JSON again:\n- " + "\n- ".join(issues))
         if again:
             again["beats"][-1].plant = ""
-            name_details(str(again.get("narrator", data.get("narrator", ""))), again["beats"])
+            name_details(str(again.get("narrator", data.get("narrator", ""))), again["beats"], cfg["checks"]["trim_words"])
             logic.fill_sees(again["beats"])
         if not again or len(logic.outline_issues(again["beats"], limit)) >= len(issues):
             break

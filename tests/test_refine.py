@@ -365,3 +365,19 @@ def test_a_logic_rewrite_cannot_trade_its_holes_for_a_new_tense_problem():
     out = Refiner(lambda s, v, **kw: tense, cfg, []).revise_weakest(parts, Story("b", g, "Eli", 750, 5, notes=notes),
                                                                      holes)
     assert out == parts and "rejected" in notes[0]
+
+
+def test_one_rejected_overuse_rewrite_does_not_stop_the_others():
+    from ragscript import genre
+    from ragscript.refine import Refiner
+    cfg = config.load()
+    cfg["checks"]["motif_max"] = 1
+    parts = ["The hum began at dusk.", "The hum rose in the hall.", "The hum fell to nothing.", "I left at dawn."]
+    story = Story("b", genre.load(cfg, "horror"), "Eli", 750, 5, notes=[], details=["hum"])
+
+    def ask(stage, tpl_vars, **kw):  # the first section tried (the third) gets a reply too short to keep
+        return "No." if "fell" in tpl_vars["text"] else "The wind rose in the hall."
+
+    out = Refiner(ask, cfg, []).fix_overuse(parts, story)
+    assert out[1] == "The wind rose in the hall." and out[2] == parts[2]
+    assert any("rejected" in n for n in story.notes) and any("Rewrote section 2" in n for n in story.notes)

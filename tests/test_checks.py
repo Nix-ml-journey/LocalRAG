@@ -277,3 +277,9 @@ def test_the_mark_label_is_no_spoken_word_in_any_count():
     plain = " ".join("The ship sailed on %d." % i for i in range(6))
     assert checks.repeated_rate(marked, 4) == checks.repeated_rate(plain, 4)
     assert "invented" not in dict(checks.overused_words(marked * 3, {"crowd_min": 1, "crowd_share": 0.0}))
+
+
+def test_trimming_a_tic_word_keeps_the_article_right():
+    ck = {"trim_words": ["heavy"], "trim_keep": 0}
+    out = checks.trim_tics("A heavy iron key fell. I saw a heavy envelope. An heavy door. A heavy box.", ck)
+    assert out == "An iron key fell. I saw an envelope. A door. A box."  # "A iron key" reached three real scripts

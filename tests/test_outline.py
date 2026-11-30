@@ -114,3 +114,10 @@ def test_a_detail_labelled_detail_n_takes_the_name_of_the_narrators_nth_detail()
     name_details(bible, beats)
     assert [b.detail for b in beats] == ["rhythmic hiss of the tide: The hiss grows sharper", "Detail 9: x",
                                          "salt crust: stings"]
+
+
+def test_detail_names_lose_the_tic_words_the_script_trims():
+    from ragscript.pipeline import name_details
+    beats = [chunking.Beat("hook", 1, 1, detail=d) for d in ("heavy brass key: turns cold", "Rhythmic tapping", "heavy")]
+    name_details("", beats, ["heavy", "rhythmic"])
+    assert [b.detail for b in beats] == ["brass key: turns cold", "tapping", "heavy"]

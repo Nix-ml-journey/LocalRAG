@@ -154,12 +154,17 @@ def trim_tics(text, ck):
         def drop(m):
             nonlocal uses
             uses += 1
-            nxt = m.group(1)
+            art, nxt = m.group(1), m.group(2)
             if uses <= ck["trim_keep"] or not nxt or nxt.strip().lower() in skip:
                 return m.group(0)
-            return nxt.strip().capitalize() if m.group(0)[0].isupper() else nxt.strip()
+            noun = nxt.strip()
+            if art:  # "a heavy iron key" must become "an iron key", not "a iron key"
+                # shortcut: decides a/an by the first letter ("an hour", "a unicorn" are rare in these scripts)
+                a = "an" if noun[0].lower() in "aeiou" else "a"
+                return (a.capitalize() if art[0].isupper() else a) + " " + noun
+            return noun.capitalize() if m.group(0)[0].isupper() else noun
 
-        text = re.sub(rf"(?i)\b{w}\b(\s+[a-z][a-z-]+)?", drop, text)
+        text = re.sub(rf"(?i)\b(?:(an?)\s+)?{w}\b(\s+[a-z][a-z-]+)?", drop, text)
     return re.sub(r"[ \t]{2,}", " ", text)
 
 

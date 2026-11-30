@@ -345,6 +345,7 @@ class Refiner:
         problems and stays near its length."""
         limit, last = self.cfg["checks"]["motif_max"], last_section(parts)
         count = lambda ps: len(logic.detail_overuse(ps, story.details, limit)) + len(self.worn_words(ps, story))
+        tried = set()  # (problem, section) asked for once; a rejected one is skipped, not a reason to stop
         for _ in range(max_calls):
             over = logic.detail_overuse(parts, story.details, limit)
             pick = [(p, i) for p, i in self.worn_words(parts, story) if i != last]
@@ -353,9 +354,11 @@ class Refiner:
             if not pick and over:  # only the ending is past the limit: thin out the detail in the section before it
                 pick = [(f'the recurring detail "{n}" came back too often; change it completely here', i)
                         for n, i in logic.detail_overuse(parts, story.details, 0) if i != last and n == over[0][0]]
+            pick = [p for p in pick if p not in tried]
             if not pick:
                 break
             problem, i = pick[-1]
+            tried.add((problem, i))
             before, earlier, worn = checks.spoken_count(parts[i]), "\n\n".join(parts[:i]), count(parts)
             new, kept = attempt(
                 parts[i],
@@ -363,8 +366,9 @@ class Refiner:
                                                 target_words=before, problems="- " + problem),
                                  temperature=0.5, max_tokens=int(before * 2.2)),
                 lambda n: self.gate(parts[i], n, before, earlier) and count(parts[:i] + [n] + parts[i + 1:]) < worn)
-            if not kept:
-                break
+            if not kept:  # one failed rewrite used to stop the loop, so other sections were never tried
+                story.notes.append(f"Rewrite of section {i + 1} rejected (repeated wording): {problem.split(';')[0]}.")
+                continue
             parts = parts[:i] + [new] + parts[i + 1:]
             story.notes.append(f"Rewrote section {i + 1} to cut back repeated wording: {problem.split(';')[0]}.")
         return parts
