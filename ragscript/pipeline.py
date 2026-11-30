@@ -102,6 +102,29 @@ def build_outline(ask_json, cfg, total, notes=None):
     return str(data.get("narrator", "")).replace("_", " "), beats  # snake_case in the bible ("glove_grip") reached the story
 
 
+def finish(parts, ck, grounded, cited_text, stage, ask_verify):
+    """(finished narration, notes for Checks) from the refined sections, in this order: join and tidy, the last repeat
+    guard, the tic trim, [S#] tags removed for ungrounded genres (the model leaks them), then Verify for grounded
+    genres with lore. ask_verify(lore, sentence) answers YES/NO; it is only called for grounded genres with lore."""
+    notes = []
+    script = checks.tidy("\n\n".join(p for p in parts if p))
+    safe = checks.dedupe(script, ck)  # final safety net: nothing repeated may reach the output
+    if lost := checks.spoken_count(script) - checks.spoken_count(safe):
+        notes.append(f"Final repeat guard removed {lost} words after the length fit.")
+    script = checks.tidy(checks.trim_tics(safe, ck))  # dedupe can leave a leading space where it cut a sentence
+    if not grounded:
+        return re.sub(r"[ \t]*\[S\d+\]", "", script), notes
+    if cited_text:
+        stage("Verifying…")
+        script, marked, unchecked = grounding.verify(script, cited_text, ask_verify)
+        if marked:
+            notes.append(f"Verify step marked {marked} unsupported sentence(s) as INVENTED.")
+        if unchecked:
+            notes.append(f"**Verify hit its limit: {unchecked} flagged sentence(s) near the end were NOT checked; "
+                         "fact-check them by hand.**")
+    return script, notes
+
+
 class Pipeline:
     """Dependencies are passed in: `ret` answers retrieval searches, `llm.chat(prompt, stage=...)` answers model
     calls, `store` is only needed for ingest. `Pipeline.from_config()` builds the real ones."""
@@ -192,23 +215,10 @@ class Pipeline:
 
         sections = self.drafter.draft(story, beats, ledger, outline_txt, stage)
         parts = self.refiner.run(sections, story, stage)
-        ck = self.cfg["checks"]
-        script = checks.tidy("\n\n".join(p for p in parts if p))
-        safe = checks.dedupe(script, ck)  # final safety net: nothing repeated may reach the output
-        if lost := checks.spoken_count(script) - checks.spoken_count(safe):
-            notes.append(f"Final repeat guard removed {lost} words after the length fit.")
-        script = checks.tidy(checks.trim_tics(safe, ck))  # dedupe can leave a leading space where it cut a sentence
-        if not g.grounded:  # [S#] tags only help fact-checking; ungrounded stories get them leaked by the model
-            script = re.sub(r"[ \t]*\[S\d+\]", "", script)
-        if g.grounded and ledger.cited_text:
-            stage("Verifying…")
-            script, marked, unchecked = grounding.verify(script, ledger.cited_text, lambda lore, sent: self._ask(
-                "verify", dict(lore=lore, sentence=sent), temperature=0.0, max_tokens=5))
-            if marked:
-                notes.append(f"Verify step marked {marked} unsupported sentence(s) as INVENTED.")
-            if unchecked:
-                notes.append(f"**Verify hit its limit: {unchecked} flagged sentence(s) near the end were NOT checked; "
-                             "fact-check them by hand.**")
+        script, finish_notes = finish(parts, self.cfg["checks"], g.grounded, ledger.cited_text, stage,
+                                      lambda lore, sent: self._ask("verify", dict(lore=lore, sentence=sent),
+                                                                   temperature=0.0, max_tokens=5))
+        notes += finish_notes
 
         stage("Packaging…")
         pkg = self._json("package", dict(genre=slug, brief=brief, outline=outline_txt,
@@ -225,7 +235,8 @@ class Pipeline:
                          ledger.used())
         md = report.render(doc, script, rep)
         trace = dict(brief=brief, outline=[asdict(b) for b in beats], drafted=[t for _, t in sections], refined=parts,
-                     notes=notes, measure=measure)  # measure: report.measure_saved can re-measure this script
+                     notes=notes, measure=measure,  # measure: report.measure_saved can re-measure this script
+                     budgets=[b.words for b, _ in sections])  # the rolling budget each section was written for
         path = report.save(config.path(self.cfg, "output_dir"), slug, minutes, brief, md, trace)
         vram.log_stage("done")
         return {"path": path, "markdown": md, "stats": rep}

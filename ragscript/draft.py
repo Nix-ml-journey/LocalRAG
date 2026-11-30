@@ -1,6 +1,7 @@
 """Section-by-section drafting: for each outline beat, retrieve style examples and lore, write the section, check it,
 retry once, and keep a rolling summary and word budget. `Drafter.draft` is the one interface the pipeline uses."""
 import logging
+from dataclasses import replace
 
 from . import checks
 from .refine import clean_reply, draft_issues
@@ -16,12 +17,16 @@ class Drafter:
         self.ret, self.ask, self.k, self.cfg, self.banned = ret, ask, k, cfg, banned
 
     def draft(self, story, beats, ledger, outline_txt, stage):
-        """The drafted sections [(beat, text)] for every beat of the outline."""
+        """The drafted sections [(beat, text)] for every beat of the outline. Each section's beat is a copy whose
+        `words` is the budget that section was written for (the rolling budget); polish and the length fit read it.
+        The outline's own `beats` are never changed, so their `words` stays the planned size."""
         genre, summary, sections = story.genre, "(nothing written yet)", []
+        budgets = [b.words for b in beats]
         for i, b in enumerate(beats):
             stage(f"Writing {i+1}/{len(beats)}: {b.beat}")
             if i:
-                self._rebudget(beats, i, sections, story.total)
+                budgets[i:] = self._rebudget(beats[i:], sections, story.total)
+            b = replace(b, words=budgets[i])
             k = self.k()  # re-read each beat: an OOM retry may have halved num_ctx
             q = f"{b.title} {b.summary}"
             examples = (self.ret.search("scripts", q, genre.slug, beat=b.beat, k=k)
@@ -62,13 +67,13 @@ class Drafter:
         return sections
 
     @staticmethod
-    def _rebudget(beats, i, sections, total):
-        """Rolling budget: spread any over/undershoot so far across the beats still to write. Overshoot counts only
-        up to the planned size, because the polish pass trims drafts back to it."""
+    def _rebudget(rest, sections, total):
+        """Rolling budget: the budgets of the beats still to write (`rest`), spreading any over/undershoot of the
+        written `sections` across them. Overshoot counts only up to a section's budget, because the polish pass trims
+        drafts back to it."""
         done = sum(min(checks.spoken_count(t), x.words) for x, t in sections)
-        left = (total - done) / sum(x.orig for x in beats[i:])
-        for x in beats[i:]:
-            x.words = max(30, round(x.orig * min(1.8, max(0.5, left))))
+        left = (total - done) / sum(x.orig for x in rest)
+        return [max(30, round(x.orig * min(1.8, max(0.5, left)))) for x in rest]
 
     def _write_section(self, vars_, b, earlier, grounded):
         # models write 3-5x a small word budget, so cap generation and cut the unfinished last sentence

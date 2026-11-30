@@ -172,11 +172,35 @@ def test_rolling_budget_spreads_an_overshoot_over_the_beats_still_to_write():
     from ragscript.draft import Drafter
     beats = [chunking.Beat("hook", 100, 100) for _ in range(3)]
     sections = [(beats[0], "word " * 250)]  # 250 written for a 100-word beat: counts only up to its plan
-    Drafter._rebudget(beats, 1, sections, 300)
-    assert beats[1].words == beats[2].words == 100 * 200 // 200  # 100 done, 200 left for 200 planned
+    assert Drafter._rebudget(beats[1:], sections, 300) == [100, 100]  # 100 done, 200 left for 200 planned
     sections = [(beats[0], "word " * 40)]  # an undershoot is made up by the later beats
-    Drafter._rebudget(beats, 1, sections, 300)
-    assert beats[1].words > 100
+    assert all(w > 100 for w in Drafter._rebudget(beats[1:], sections, 300))
+    assert [b.words for b in beats] == [100, 100, 100]  # the outline's beats keep their planned size
+
+
+def test_each_drafted_section_carries_its_own_budget_and_the_outline_keeps_its_plan(tmp_path):
+    from ragscript import genre
+    from ragscript.draft import Drafter
+    from ragscript.pipeline import Story
+    from ragscript.sources import SourceLedger
+    cfg = config.load()
+    beats = [chunking.Beat(b, 100, 100, title=b) for b in ("hook", "setup", "outro")]
+    written = []
+
+    def ask(stage, vars_, **kw):  # the hook undershoots (40 of 100 words), the rest write their budget
+        if stage != "section":
+            return "summary"
+        written.append(vars_["beat_words"])
+        n = 40 if vars_["beat"].startswith("hook") else vars_["beat_words"]  # short on its retry too
+        return " ".join(f"w{i}x{len(written)}" for i in range(n)) + "."
+
+    d = Drafter(FakeRetriever(), ask, lambda: 4, cfg, [])
+    story = Story("b", genre.load(cfg, "horror"), "Eli", 300, 2)
+    sections = d.draft(story, beats, SourceLedger(), "outline", lambda m: None)
+    budgets = [b.words for b, _ in sections]
+    assert budgets[0] == 100 and budgets[1] > 100  # the later beats make up the short hook
+    assert [b.words for b in beats] == [100, 100, 100]
+    assert sections[1][0] is not beats[1]  # a copy: refine reads the budget from the section, not the outline
 
 
 def test_prompt_filling_uses_config_values_and_leaves_unknown_placeholders():
@@ -271,3 +295,29 @@ def test_the_report_never_lists_a_crutch_word_the_rewrite_was_told_to_keep():
     ck = config.load()["checks"]
     assert "lantern" in dict(checks.overused_words(text, ck))
     assert "lantern" not in dict(checks.overused_words(text, ck, skip=checks.crutch_skip("a night walk", ["lantern"])))
+
+
+def test_finish_cleans_the_script_on_plain_strings_without_a_pipeline():
+    from ragscript.pipeline import finish
+    ck = config.load()["checks"]
+    para = "I walked down the cold corridor and counted every locked door on the way to the end."
+    calls = []
+    ask = lambda lore, s: calls.append(s) or "NO"  # noqa: E731
+    out, notes = finish([para + " [S1]", para, "I left at dawn."], ck, False, {1: "lore"}, lambda m: None, ask)
+    assert "[S1]" not in out and out.count("counted every locked door") == 1 and "I left at dawn." in out
+    assert notes and "repeat guard" in notes[0] and not calls  # ungrounded: repeat noted, Verify never asked
+
+    fact = "The ship sailed in 1872 [S1]. I closed the log."
+    out, notes = finish([fact], ck, True, {1: "It sailed in 1872."}, lambda m: None, lambda lore, s: "NO")
+    assert "{{INVENTED: The ship sailed in 1872.}}" in out and "marked 1" in notes[0]
+
+    out, notes = finish([fact], ck, True, {}, lambda m: None, ask)  # grounded, no lore: tags stay, Verify not asked
+    assert out == fact and notes == [] and not calls
+
+
+def test_the_trace_keeps_the_budget_each_section_was_written_for(tmp_path):
+    import json
+    r = write(pipeline(tmp_path))
+    trace = json.loads(r["path"].with_suffix(".trace.json").read_text(encoding="utf-8"))
+    assert len(trace["budgets"]) == len(trace["outline"]) and all(w > 0 for w in trace["budgets"])
+    assert len(trace["measure"]["refs"]) == len(set(trace["measure"]["refs"]))  # each chunk once

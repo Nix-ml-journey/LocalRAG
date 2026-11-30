@@ -62,7 +62,8 @@ def setting_of(brief, beats):
 def context(brief, beats, *, target_words, minutes, grounded, refs, cited_text):
     """Everything `build` needs besides the script and config: saved in the trace so a script can be measured again."""
     return dict(brief=brief, outline=[b if isinstance(b, dict) else vars(b) for b in beats], target_words=target_words,
-                minutes=minutes, grounded=grounded, refs=list(refs), cited_text=cited_text)
+                minutes=minutes, grounded=grounded, refs=list(dict.fromkeys(refs)),  # each chunk once: it is cited per beat
+                cited_text=cited_text)
 
 
 def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, cfg, notes, brief="", details=(),
@@ -210,7 +211,8 @@ def measure_saved(md_path, cfg, banned=()):
         if not head:
             raise ValueError(f"{md_path}: no measurement context in its trace and no target line in the file")
         ctx = dict(brief=t.get("brief", ""), outline=t.get("outline", []), target_words=int(head.group(2)),
-                   minutes=int(head.group(1)), grounded=FACT_COPY in md, refs=[], cited_text={})
+                   # [S#] tags survive only in grounded scripts; a fact-check copy alone can come from a stray {{...}}
+                   minutes=int(head.group(1)), grounded=bool(re.search(r"\[S\d+\]", script)), refs=[], cited_text={})
     beats = ctx["outline"]
     return build(script, target_words=ctx["target_words"], minutes=ctx["minutes"], refs=ctx["refs"],
                  cited_text={int(k): v for k, v in ctx["cited_text"].items()}, grounded=ctx["grounded"],
