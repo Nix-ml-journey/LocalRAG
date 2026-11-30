@@ -303,15 +303,16 @@ def test_finish_cleans_the_script_on_plain_strings_without_a_pipeline():
     para = "I walked down the cold corridor and counted every locked door on the way to the end."
     calls = []
     ask = lambda lore, s: calls.append(s) or "NO"  # noqa: E731
-    out, notes = finish([para + " [S1]", para, "I left at dawn."], ck, False, {1: "lore"}, lambda m: None, ask)
+    out, notes = finish([("setup", para + " [S1]"), ("reveal", para), ("outro", "I left at dawn.")], ck, False,
+                        {1: "lore"}, lambda m: None, ask)
     assert "[S1]" not in out and out.count("counted every locked door") == 1 and "I left at dawn." in out
     assert notes and "repeat guard" in notes[0] and not calls  # ungrounded: repeat noted, Verify never asked
 
     fact = "The ship sailed in 1872 [S1]. I closed the log."
-    out, notes = finish([fact], ck, True, {1: "It sailed in 1872."}, lambda m: None, lambda lore, s: "NO")
+    out, notes = finish([("reveal", fact)], ck, True, {1: "It sailed in 1872."}, lambda m: None, lambda lore, s: "NO")
     assert "{{INVENTED: The ship sailed in 1872.}}" in out and "marked 1" in notes[0]
 
-    out, notes = finish([fact], ck, True, {}, lambda m: None, ask)  # grounded, no lore: tags stay, Verify not asked
+    out, notes = finish([("reveal", fact)], ck, True, {}, lambda m: None, ask)  # no lore: tags stay, no Verify
     assert out == fact and notes == [] and not calls
 
 
@@ -371,19 +372,27 @@ def test_style_examples_are_mostly_scripts_with_one_book_for_period():
 
     assert texts(Crowded(12))[-1] == "book 0"  # 12 scripts per beat still leave room for the book chunk
 
-    # an eval leaves out the brief's own example story, and still fills every slot
-    own = Drafter(R(5), None, None, cfg, [])._style("q", "horror", "hook", 4, avoid={"horror_s0"})
+    # an eval's retriever leaves out the brief's own example story, and every slot is still filled
+    from eval.run_eval import WithoutOwnStory
+    own = Drafter(WithoutOwnStory(R(5), {"horror_s0"}), None, None, cfg, [])._style("q", "horror", "hook", 4)
     assert [c["text"] for c in own] == ["script 1", "script 2", "script 3", "book 0"]
 
 
-def test_kept_drops_only_the_named_scripts():
-    from ragscript.draft import kept
+def test_the_eval_retriever_drops_only_the_briefs_own_scripts():
+    from eval.run_eval import WithoutOwnStory
     chunks = [{"meta": {"form": "script", "source": "horror/horror_night_shift.md"}},
               {"meta": {"form": "script", "source": "horror/horror_snowplow.md"}},
               {"meta": {"source": "horror/horror_night_shift.md"}},  # same name but a book: kept
               {"meta": {"source": "history/lore_mary_celeste.md"}}]
-    assert kept(chunks, {"horror_night_shift", "lore_mary_celeste"}) == chunks[1:]
-    assert kept(chunks, ()) == chunks
+    asked = []
+
+    class R:
+        def search(self, coll, q, genre, beat=None, k=4, form=None):
+            asked.append(k)
+            return chunks[:k]
+
+    got = WithoutOwnStory(R(), ["horror_night_shift", "lore_mary_celeste"]).search("scripts", "q", "horror", k=3)
+    assert got == chunks[1:4] and asked == [5]  # it asks for 2 more, one per name it may drop
 
 
 def test_the_form_tag_is_read_whatever_its_case():
@@ -409,7 +418,7 @@ def test_hook_and_ending_examples_prefer_narration_and_the_library_over_book_cha
     from ragscript.draft import pick
     r = config.load()["retrieval"]
     book = lambda i: {"id": f"b{i}", "text": f"Chapter {i}", "meta": {"genre": "history", "source": f"history/b{i}.txt"}}  # noqa: E731
-    lib = {"id": "l0", "text": "library hook", "meta": {"genre": "any", "source": "hooks/hooks_openers.md"}}
+    lib = {"id": "l0", "text": "library hook", "meta": {"genre": "any", "form": "library", "source": "hooks/hooks_openers.md"}}
     own = {"id": "s0", "text": "own story", "meta": {"genre": "history", "form": "script",
                                                     "source": "history/history_mary_celeste_archive.md"}}
 
@@ -417,7 +426,9 @@ def test_hook_and_ending_examples_prefer_narration_and_the_library_over_book_cha
         def search(self, coll, q, genre, beat=None, k=4, form=None):  # books rank first, as in the real index
             return ([own] if form == "script" else [book(i) for i in range(6)] + [lib, own])[:k]
 
-    got = [c["text"] for c in pick(R(), "hooks", "q", "history", "hook", 4, r, {"history_mary_celeste_archive"})]
+    from eval.run_eval import WithoutOwnStory
+    no_own = WithoutOwnStory(R(), {"history_mary_celeste_archive"})
+    got = [c["text"] for c in pick(no_own, "hooks", "q", "history", "hook", 4, r)]
     assert got == ["library hook", "Chapter 0", "Chapter 1", "Chapter 2"]  # the brief's own script is left out
     got = [c["text"] for c in pick(R(), "hooks", "q", "history", "hook", 4, r)]
     assert got[:2] == ["own story", "library hook"] and got[2:] == ["Chapter 0", "Chapter 1"]
@@ -428,7 +439,20 @@ def test_finish_keeps_pause_only_in_the_reveal_and_climax():
     ck = config.load()["checks"]
     parts = ["I walked in.\n\n[PAUSE] It was a gate.", "The lamp went out. [PAUSE] A shape stood there.",
              "I ran.\n\n[PAUSE]\n\nIt was over."]
-    out, _ = finish(parts, ck, False, {}, lambda m: None, None, beats=["setup", "reveal", "outro"])
+    out, _ = finish(list(zip(["setup", "reveal", "outro"], parts)), ck, False, {}, lambda m: None, None)
     assert out.count("[PAUSE]") == 1 and "[PAUSE] A shape stood there." in out
     assert "It was a gate." in out and "It was over." in out  # the words stay, only the cue goes
-    assert finish(parts, ck, False, {}, lambda m: None, None)[0].count("[PAUSE]") == 3  # no beats given: unchanged
+    climax = [("climax", p) for p in parts]  # every section a pause beat: all three cues stay
+    assert finish(climax, ck, False, {}, lambda m: None, None)[0].count("[PAUSE]") == 3
+
+
+def test_the_hooks_library_is_tagged_as_its_own_kind_at_ingest(tmp_path, monkeypatch):
+    from ragscript.store import Store
+    cfg = ingest_cfg(tmp_path)
+    (tmp_path / "data/hooks").mkdir(parents=True)
+    (tmp_path / "data/hooks/hooks_openers.md").write_text("TYPE: hook\nThe bell rang at midnight.\n", encoding="utf-8")
+    st = Store(cfg)
+    monkeypatch.setattr(st, "embed", lambda texts: [[1.0, 0.0] for _ in texts])
+    Ingest(st, cfg).run(lambda text: "{}")
+    metas = st.cols["hooks"].get(include=["metadatas"])["metadatas"]
+    assert metas and all(m["form"] == "library" and m["genre"] == "any" for m in metas)

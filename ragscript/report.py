@@ -35,6 +35,7 @@ class Report:
     notes: list = field(default_factory=list)
     repeated_outside_setting: float = 0.0   # repeated-phrase rate without phrases that hold a setting word
     detail_returns: list = field(default_factory=list)   # [(detail, paragraphs)] how often each outline detail came back
+    detail_wording: list = field(default_factory=list)   # [(phrase, times)] a detail's name said word for word too often
 
     @property
     def pauses_per_minute(self) -> float:
@@ -88,6 +89,7 @@ def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, 
         overused_words=checks.overused_words(script, ck, skip=checks.crutch_skip(brief, details)),
         repeated_wording=checks.repeated_wording(script), motif_limit=ck["motif_max"], notes=notes,
         detail_returns=logic.detail_returns(script, details),
+        detail_wording=logic.detail_wording(script, details, ck["wording_max"]),
         repeated_outside_setting=round(checks.repeated_rate_outside(script, ck["repeated_ngram"], setting), 4))
     if r.mixed_tense:
         r.flags.append("**The narration is not in the past tense: it switches to the present or stays in it (check before recording).**")
@@ -95,7 +97,7 @@ def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, 
         r.flags.append(f"A detail returned in the same words more than {r.motif_limit} times: " + "; ".join(over))
     if over := [f"{n} ({c})" for n, c in r.detail_returns if c > r.motif_limit]:
         r.flags.append(f"A recurring detail came back in more than {r.motif_limit} paragraphs: " + "; ".join(over))
-    if same := logic.detail_wording(script, details, ck["wording_max"]):
+    if same := r.detail_wording:
         r.flags.append(f"A recurring detail comes back in the same words more than {ck['wording_max']} times: "
                        + "; ".join(f'"{p}" x{n}' for p, n in same))
     if r.repeated_outside_setting > ck["repeat_flag"]:

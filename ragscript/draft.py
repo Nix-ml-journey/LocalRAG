@@ -2,7 +2,6 @@
 retry once, and keep a rolling summary and word budget. `Drafter.draft` is the one interface the pipeline uses."""
 import logging
 from dataclasses import replace
-from pathlib import Path
 
 from . import checks
 from .refine import clean_reply, draft_issues
@@ -10,27 +9,20 @@ from .refine import clean_reply, draft_issues
 log = logging.getLogger("ragscript")
 
 
-def kept(chunks, avoid):
-    """`chunks` without the narration scripts named in `avoid` (file names without .md). An eval passes a brief's own
-    example story here, so the script is not written from its own plot; books and lore are never left out."""
-    return [c for c in chunks if not (c["meta"].get("form") == "script"
-                                      and Path(c["meta"]["source"]).stem in avoid)]
-
-
 def _narration(c):
-    """Written to be read aloud: a narration script (`form: script`) or the hand-written hooks library (genre any)."""
-    return c["meta"].get("form") == "script" or c["meta"].get("genre") == "any"
+    """Written to be read aloud: a narration script (`form: script`) or the hand-written hooks library (ingest tags it
+    `form: library`). Anything else is a book. The kind is decided once, at ingest, not guessed from the genre."""
+    return c["meta"].get("form") in ("script", "library")
 
 
-def pick(ret, coll, q, genre, beat, k, r, avoid=()):
+def pick(ret, coll, q, genre, beat, k, r):
     """`k` examples from collection `coll` for one beat ("hook", "ending", a story beat): narration first, then
     chunks of books for period and voice, at most `r["book_examples"]` of them unless narration runs short. Books
     outnumbered the narration about 100 to 1 in both the style and the hooks collection (a chapter's first chunk
     was a "hook" example), so a plain search gave mostly book prose. Each kind prefers this beat's chunks."""
     def find(form=None, n=k):
-        n += len(avoid)  # room for the chunks `kept` drops
-        return kept(ret.search(coll, q, genre, beat=beat, k=n, form=form)
-                    or ret.search(coll, q, genre, k=n, form=form), avoid)
+        return (ret.search(coll, q, genre, beat=beat, k=n, form=form)
+                or ret.search(coll, q, genre, k=n, form=form))
     # books carry no form tag, so they are what is left of an unfiltered search; narration ranks high, so take the
     # whole candidate list or a genre with many scripts gets no book at all. The library is only in this list.
     rest = find(n=r["candidates"])
@@ -46,10 +38,10 @@ class Drafter:
     def __init__(self, ret, ask, k, cfg, banned):
         self.ret, self.ask, self.k, self.cfg, self.banned = ret, ask, k, cfg, banned
 
-    def draft(self, story, beats, ledger, outline_txt, stage, avoid=()):
+    def draft(self, story, beats, ledger, outline_txt, stage):
         """The drafted sections [(beat, text)] for every beat of the outline. Each section's beat is a copy whose
         `words` is the budget that section was written for (the rolling budget); polish and the length fit read it.
-        The outline's own `beats` are never changed, so their `words` stays the planned size. `avoid`: see `kept`."""
+        The outline's own `beats` are never changed, so their `words` stays the planned size."""
         genre, summary, sections = story.genre, "(nothing written yet)", []
         budgets = [b.words for b in beats]
         for i, b in enumerate(beats):
@@ -59,9 +51,9 @@ class Drafter:
             b = replace(b, words=budgets[i])
             k = self.k()  # re-read each beat: an OOM retry may have halved num_ctx
             q = f"{b.title} {b.summary}"
-            examples = self._style(q, genre.slug, b.beat, k, avoid)
+            examples = self._style(q, genre.slug, b.beat, k)
             if b.beat == "outro":  # use the endings library for the last beat
-                examples += pick(self.ret, "hooks", q, genre.slug, "ending", k, self.cfg["retrieval"], avoid)
+                examples += pick(self.ret, "hooks", q, genre.slug, "ending", k, self.cfg["retrieval"])
             lore = self.ret.search("lore", f"{story.brief} {q}", genre.slug, k=k)
             beat_txt = f"{b.beat}: {b.title} - {b.summary}"
             for key, label in (("place", "Where the narrator is for this whole beat"),
@@ -96,9 +88,9 @@ class Drafter:
                                    temperature=0.2, max_tokens=300)
         return sections
 
-    def _style(self, q, genre, beat, k, avoid=()):
+    def _style(self, q, genre, beat, k):
         """`k` style examples for one beat (see `pick`)."""
-        return pick(self.ret, "scripts", q, genre, beat, k, self.cfg["retrieval"], avoid)
+        return pick(self.ret, "scripts", q, genre, beat, k, self.cfg["retrieval"])
 
     @staticmethod
     def _rebudget(rest, sections, total):

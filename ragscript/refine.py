@@ -336,12 +336,25 @@ class Refiner:
                 held = [i for i, p in enumerate(parts) if phrase in " ".join(spoken_words(p))]
                 if held:
                     out.append((f'the phrase "{phrase}" returns in the same words; say it a new way here', held[-1]))
-        last = last_section(parts)  # the ending reuses its detail on purpose: rewrite another section while one has it
-        for phrase, n in logic.detail_wording(text, story.details, ck["wording_max"]):
-            use = [" ".join(spoken_words(p)).count(phrase) if i != last else 0 for i, p in enumerate(parts)]
-            out.append((f'the detail "{phrase}" comes back in the same words {n} times; describe it in new words here '
-                        "or leave it out", use.index(max(use)) if max(use) else last))
         return out
+
+    def same_words(self, parts, story):
+        """[(problem, section index, extra uses)] for each outline detail said in the words of its name more than
+        `checks.wording_max` times (logic.detail_wording). The section is the one using it most, not the ending, which
+        reuses its detail on purpose. The problem text has no count, so a rejected one stays rejected."""
+        wmax, last = self.cfg["checks"]["wording_max"], last_section(parts)
+        out = []
+        for phrase, n in logic.detail_wording("\n\n".join(parts), story.details, wmax):
+            use = [" ".join(spoken_words(p)).count(phrase) if i != last else 0 for i, p in enumerate(parts)]
+            out.append((f'the detail "{phrase}" comes back in the same words; describe it in new words here or leave '
+                        "it out", use.index(max(use)) if max(use) else last, n - wmax))
+        return out
+
+    def repeat_score(self, parts, story):
+        """The one number fix_overuse must lower: details past checks.motif_max, crutch words and repeated phrases,
+        plus every extra word-for-word use of a detail's name (so removing one use of six already counts)."""
+        return (len(logic.detail_overuse(parts, story.details, self.cfg["checks"]["motif_max"]))
+                + len(self.worn_words(parts, story)) + sum(x for *_, x in self.same_words(parts, story)))
 
     def fix_overuse(self, parts, story, max_calls=4):
         """After the ending is chosen, rewrite a section that still holds a detail past `checks.motif_max`, a crutch
@@ -349,15 +362,11 @@ class Refiner:
         changed (the ending reuses the planted detail on purpose). A rewrite is kept only if it leaves fewer such
         problems and stays near its length."""
         limit, last = self.cfg["checks"]["motif_max"], last_section(parts)
-        wmax = self.cfg["checks"]["wording_max"]
-
-        def count(ps):  # each extra word-for-word use counts, so a rewrite that removes one of six is kept
-            return (len(logic.detail_overuse(ps, story.details, limit)) + len(self.worn_words(ps, story))
-                    + sum(n - wmax for _, n in logic.detail_wording("\n\n".join(ps), story.details, wmax)))
         tried = set()  # (problem, section) asked for once; a rejected one is skipped, not a reason to stop
         for _ in range(max_calls):
             over = logic.detail_overuse(parts, story.details, limit)
             pick = [(p, i) for p, i in self.worn_words(parts, story) if i != last]
+            pick += [(p, i) for p, i, _ in self.same_words(parts, story) if i != last]
             pick += [(f'the recurring detail "{n}" already came back {limit} times; remove it here or change it '
                       "completely (a new image, not the same words)", i) for n, i in over if i != last]
             if not pick and over:  # only the ending is past the limit: thin out the detail in the section before it
@@ -368,13 +377,15 @@ class Refiner:
                 break
             problem, i = pick[-1]
             tried.add((problem, i))
-            before, earlier, worn = checks.spoken_count(parts[i]), "\n\n".join(parts[:i]), count(parts)
+            before, earlier = checks.spoken_count(parts[i]), "\n\n".join(parts[:i])
+            worn = self.repeat_score(parts, story)
             new, kept = attempt(
                 parts[i],
                 lambda: self.ask("revise", dict(text=parts[i], narrator=story.narrator, genre_rules=story.genre.rules,
                                                 target_words=before, problems="- " + problem),
                                  temperature=0.5, max_tokens=int(before * 2.2)),
-                lambda n: self.gate(parts[i], n, before, earlier) and count(parts[:i] + [n] + parts[i + 1:]) < worn)
+                lambda n: (self.gate(parts[i], n, before, earlier)
+                           and self.repeat_score(parts[:i] + [n] + parts[i + 1:], story) < worn))
             if not kept:  # one failed rewrite used to stop the loop, so other sections were never tried
                 story.notes.append(f"Rewrite of section {i + 1} rejected (repeated wording): {problem.split(';')[0]}.")
                 continue

@@ -86,3 +86,16 @@ def test_compare_pairs_a_script_saved_with_a_same_second_counter(tmp_path, monke
         (tmp_path / "output" / d / name).write_text("x")
     monkeypatch.setattr(ev.config, "ROOT", tmp_path)
     assert len(ev.pairs("a", "b")) == 1
+
+
+def test_a_detail_said_word_for_word_is_a_report_field_and_counts_in_the_eval_tally():
+    import sys
+    sys.path.insert(0, str(config.ROOT))
+    from eval.run_eval import _over_limit
+    from ragscript import report
+    cfg = config.load()
+    script = "\n\n".join(["The vellum rasp rose in the hall.", "A vellum rasp again.", "The vellum rasp once more."])
+    r = report.build(script, target_words=20, minutes=1, refs=[], cited_text={}, grounded=False, banned=[], cfg=cfg,
+                     notes=[], details=["vellum rasp"])
+    assert r.detail_wording == [("vellum rasp", 3)] and _over_limit(r) >= 1
+    assert any('"vellum rasp" x3' in f for f in r.flags)

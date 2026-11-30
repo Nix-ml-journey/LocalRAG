@@ -76,6 +76,27 @@ def _ending_plan_issues(beats):
 _ARTICLES = {"the", "and", "his", "her", "its", "for", "our", "their"}
 
 
+def _key_words(name):
+    """The words of a detail's name that can identify it in the text (3+ letters, no function words or articles)."""
+    return [w for w in words(name) if len(w) >= 3 and w not in FUNC and w not in _ARTICLES]
+
+
+def name_details(narrator, beats, trim=()):
+    """A beat whose detail is labelled "Detail 2: ..." takes the name of the narrator's second fixed detail, so the
+    detail checks (returns, over-use) look for a real word instead of "detail". The `trim` words (checks.trim_words)
+    are removed from the names: the outline made "heavy brass key" a detail to bring back four times, spreading the
+    tic the finished script trims. No model call."""
+    named = {int(n): re.sub(r"(?i)^(?:the|a|an)\s+", "", t).strip()
+             for n, t in re.findall(r"(?i)detail\s*(\d)\s*:\s*([^;\n]+)", narrator)}
+    for b in beats:
+        if (m := re.match(r"(?i)\s*detail\s*(\d)\s*:\s*(.*)", b.detail)) and int(m.group(1)) in named:
+            b.detail = f"{named[int(m.group(1))]}: {m.group(2)}"
+        if trim:
+            name, sep, rest = b.detail.partition(":")
+            name = re.sub(rf"(?i)\b(?:{'|'.join(map(re.escape, trim))})\b[ \t]*", "", name).strip()
+            b.detail = name + sep + rest if name else b.detail  # a name that was only a tic word stays as it was
+
+
 def detail_wording(text, names, limit):
     """[(phrase, times)] for each outline detail whose name comes back word for word more than `limit` times. The model
     copies the detail's name ("vellum rasp" x5, "wet concrete" x6); the five-word check in checks.repeated_wording never
@@ -99,8 +120,7 @@ def detail_overuse(parts, names, limit):
     paras = [(i, set(spoken_words(p))) for i, part in enumerate(parts) for p in re.split(r"\n\s*\n", part)]
     out = []
     for name in dict.fromkeys(n for n in names if n):
-        keys = [w for w in words(name) if len(w) >= 3 and w not in FUNC and w not in _ARTICLES]
-        counts = {w: n for w in keys if (n := sum(w in s for _, s in paras))}
+        counts = {w: n for w in _key_words(name) if (n := sum(w in s for _, s in paras))}
         if counts:
             key = min(counts, key=counts.get)
             hits = [i for i, s in paras if key in s]  # the part of every paragraph that holds the detail, in order
@@ -115,8 +135,7 @@ def detail_returns(text, names):
     paras = [set(spoken_words(p)) for p in re.split(r"\n\s*\n", text)]
     out = {}
     for name in names:
-        key = [w for w in words(name) if len(w) >= 3 and w not in FUNC and w not in _ARTICLES]
-        found = [n for w in key if (n := sum(w in p for p in paras))]
+        found = [n for w in _key_words(name) if (n := sum(w in p for p in paras))]
         if found and name not in out:
             out[name] = min(found)
     return sorted(out.items(), key=lambda x: -x[1])

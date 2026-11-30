@@ -7,6 +7,7 @@ import re
 import shutil
 import statistics
 from collections import Counter
+from pathlib import Path
 
 import yaml
 
@@ -20,6 +21,21 @@ COLLECTIONS = ("lore", "scripts", "hooks")
 
 def load_briefs():
     return yaml.safe_load((config.ROOT / "eval" / "briefs.yaml").read_text(encoding="utf-8"))
+
+
+class WithoutOwnStory:
+    """A retriever adapter for an eval run: the same searches, minus the narration scripts named in `own` (a brief's
+    expect_sources). The original example scripts were written for briefs b01-b09, so without this each brief got
+    its own plot as the top example. Books and lore are never left out (later briefs expect Machen or Wells)."""
+
+    def __init__(self, ret, own):
+        self.ret, self.own = ret, set(own)
+
+    def search(self, coll, query, genre, beat=None, k=None, form=None):
+        k = k or self.ret.cfg["retrieval"]["final_k"]
+        found = self.ret.search(coll, query, genre, beat=beat, k=k + len(self.own), form=form)  # room for the dropped
+        return [c for c in found if not (c["meta"].get("form") == "script"
+                                         and Path(c["meta"]["source"]).stem in self.own)][:k]
 
 
 def ranks(pl, brief, k=10):
@@ -72,8 +88,9 @@ def compare(dir_a, dir_b):
 
 
 def _over_limit(s):
-    """Details over the return limit in one script: the same words coming back, or a detail in too many paragraphs."""
-    return sum(n > s.motif_limit for _, n in s.repeated_wording + s.detail_returns)
+    """Details over the return limit in one script: the same words coming back, a detail in too many paragraphs, or a
+    detail's name said word for word too often (listed only when already over its limit)."""
+    return sum(n > s.motif_limit for _, n in s.repeated_wording + s.detail_returns) + len(s.detail_wording)
 
 
 def run(retrieval_only=False, ids=None, minutes=None, label=None):
@@ -96,9 +113,9 @@ def run(retrieval_only=False, ids=None, minutes=None, label=None):
         hits.append(hit)
         line = f"{b['id']:<14} retrieval={'HIT ' if hit else 'MISS'}"
         if not retrieval_only:
-            own = set(b.get("expect_sources", []))  # the brief's own example story is no style example for it
-            h = pl.hooks(b["brief"], b["genre"], avoid=own)[0]
-            r = pl.write(b["brief"], b["genre"], minutes or b["minutes"], h, progress=lambda m: None, avoid=own)
+            own = Pipeline(pl.cfg, WithoutOwnStory(pl.ret, b.get("expect_sources", [])), pl.llm, pl.store, pl.banned)
+            h = own.hooks(b["brief"], b["genre"])[0]
+            r = own.write(b["brief"], b["genre"], minutes or b["minutes"], h, progress=lambda m: None)
             s = r["stats"]
             reports.append(s)
             if dest:

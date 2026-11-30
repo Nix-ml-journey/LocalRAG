@@ -106,7 +106,7 @@ def test_build_outline_cleans_the_narrator_and_ignores_a_plant_copied_into_the_o
 
 
 def test_a_detail_labelled_detail_n_takes_the_name_of_the_narrators_nth_detail():
-    from ragscript.pipeline import name_details
+    from ragscript.logic import name_details
     beats = [chunking.Beat("hook", 100, detail="Detail 2: The hiss grows sharper"),
              chunking.Beat("setup", 100, detail="Detail 9: x"),
              chunking.Beat("climax", 100, detail="salt crust: stings")]
@@ -117,7 +117,7 @@ def test_a_detail_labelled_detail_n_takes_the_name_of_the_narrators_nth_detail()
 
 
 def test_detail_names_lose_the_tic_words_the_script_trims():
-    from ragscript.pipeline import name_details
+    from ragscript.logic import name_details
     beats = [chunking.Beat("hook", 1, 1, detail=d) for d in ("heavy brass key: turns cold", "Rhythmic tapping", "heavy")]
     name_details("", beats, ["heavy", "rhythmic"])
     assert [b.detail for b in beats] == ["brass key: turns cold", "tapping", "heavy"]

@@ -133,4 +133,4 @@ class Ingest:
             m = re.match(r"\s*TYPE:\s*(hook|ending)\s*\n(.+)", block, re.S | re.I)
             if m:
                 items.append((m.group(1).lower(), m.group(2).strip()))
-        self.store.add("hooks", rel, items, {"genre": "any", "source": rel})
+        self.store.add("hooks", rel, items, {"genre": "any", "source": rel, "form": "library"})  # written to be read aloud
