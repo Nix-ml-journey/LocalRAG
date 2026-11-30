@@ -17,6 +17,28 @@ def kept(chunks, avoid):
                                       and Path(c["meta"]["source"]).stem in avoid)]
 
 
+def _narration(c):
+    """Written to be read aloud: a narration script (`form: script`) or the hand-written hooks library (genre any)."""
+    return c["meta"].get("form") == "script" or c["meta"].get("genre") == "any"
+
+
+def pick(ret, coll, q, genre, beat, k, r, avoid=()):
+    """`k` examples from collection `coll` for one beat ("hook", "ending", a story beat): narration first, then
+    chunks of books for period and voice, at most `r["book_examples"]` of them unless narration runs short. Books
+    outnumbered the narration about 100 to 1 in both the style and the hooks collection (a chapter's first chunk
+    was a "hook" example), so a plain search gave mostly book prose. Each kind prefers this beat's chunks."""
+    def find(form=None, n=k):
+        n += len(avoid)  # room for the chunks `kept` drops
+        return kept(ret.search(coll, q, genre, beat=beat, k=n, form=form)
+                    or ret.search(coll, q, genre, k=n, form=form), avoid)
+    # books carry no form tag, so they are what is left of an unfiltered search; narration ranks high, so take the
+    # whole candidate list or a genre with many scripts gets no book at all. The library is only in this list.
+    rest = find(n=r["candidates"])
+    narration = list({c["id"]: c for c in find("script") + [c for c in rest if _narration(c)]}.values())
+    scripts = narration[:k - min(r["book_examples"], k - 1)]
+    return scripts + [c for c in rest if not _narration(c)][:k - len(scripts)]
+
+
 class Drafter:
     """ret.search(...) answers retrieval; ask(stage, vars, tail=, **chat_options) answers model calls; k() is how many
     chunks to retrieve now (it shrinks if the context was halved after an out-of-memory error)."""
@@ -39,7 +61,7 @@ class Drafter:
             q = f"{b.title} {b.summary}"
             examples = self._style(q, genre.slug, b.beat, k, avoid)
             if b.beat == "outro":  # use the endings library for the last beat
-                examples += kept(self.ret.search("hooks", q, genre.slug, beat="ending", k=k + len(avoid)), avoid)[:k]
+                examples += pick(self.ret, "hooks", q, genre.slug, "ending", k, self.cfg["retrieval"], avoid)
             lore = self.ret.search("lore", f"{story.brief} {q}", genre.slug, k=k)
             beat_txt = f"{b.beat}: {b.title} - {b.summary}"
             for key, label in (("place", "Where the narrator is for this whole beat"),
@@ -74,19 +96,8 @@ class Drafter:
         return sections
 
     def _style(self, q, genre, beat, k, avoid=()):
-        """`k` style examples for one beat: narration scripts (front matter `form: script`) first, then book chunks
-        for period and voice, at most `retrieval.book_examples` of them unless scripts run short. Books outnumbered
-        the scripts about 100 to 1, so a plain search gave 95% book prose. Each kind prefers this beat's chunks."""
-        def find(form=None, n=k):
-            n += len(avoid)  # room for the chunks `kept` drops
-            return kept(self.ret.search("scripts", q, genre, beat=beat, k=n, form=form)
-                        or self.ret.search("scripts", q, genre, k=n, form=form), avoid)
-        r = self.cfg["retrieval"]
-        scripts = find("script")[:k - min(r["book_examples"], k - 1)]
-        # books carry no form tag, so they are what is left of an unfiltered search; scripts rank high, so take the
-        # whole candidate list or a genre with many scripts gets no book at all
-        books = [c for c in find(n=r["candidates"]) if c["meta"].get("form") != "script"]
-        return scripts + books[:k - len(scripts)]
+        """`k` style examples for one beat (see `pick`)."""
+        return pick(self.ret, "scripts", q, genre, beat, k, self.cfg["retrieval"], avoid)
 
     @staticmethod
     def _rebudget(rest, sections, total):

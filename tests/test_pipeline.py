@@ -390,3 +390,34 @@ def test_the_form_tag_is_read_whatever_its_case():
     from ragscript.ingest import file_meta
     fm = {"subgenre": "x", "tone": "y", "pov": "z", "form": " Script"}
     assert file_meta("horror/a.md", fm, "t", "h", {"tags": {}}, None)[0]["form"] == "script"
+
+
+def test_hook_options_are_parsed_whatever_the_numbering():
+    from ragscript.pipeline import parse_hooks
+    three = ["First hook.", "Second hook.", "Third hook."]
+    assert parse_hooks("1. First hook.\n2. Second hook.\n3. Third hook.") == three
+    assert parse_hooks("**1.** First hook.\n**2.** Second hook.\n**3.** Third hook.") == three
+    assert parse_hooks("Here are three:\n\nHook 1: First hook.\nHook 2: Second hook.\nHook 3: Third hook.") == three
+    assert parse_hooks("1. **The Ticket** First hook.\n2. **Late:** Second hook.\n3. Third hook.") == three
+    assert parse_hooks("1. **A hook in bold.**\n2. Second hook.") == ["A hook in bold.", "Second hook."]
+    assert parse_hooks("1. The ship left in\n1872. It drifted.\n2. Second hook.") == [
+        "The ship left in\n1872. It drifted.", "Second hook."]  # a year at a line start is no item number
+    assert parse_hooks("Just one hook, no numbers.") == ["Just one hook, no numbers."]
+
+
+def test_hook_and_ending_examples_prefer_narration_and_the_library_over_book_chapters():
+    from ragscript.draft import pick
+    r = config.load()["retrieval"]
+    book = lambda i: {"id": f"b{i}", "text": f"Chapter {i}", "meta": {"genre": "history", "source": f"history/b{i}.txt"}}  # noqa: E731
+    lib = {"id": "l0", "text": "library hook", "meta": {"genre": "any", "source": "hooks/hooks_openers.md"}}
+    own = {"id": "s0", "text": "own story", "meta": {"genre": "history", "form": "script",
+                                                    "source": "history/history_mary_celeste_archive.md"}}
+
+    class R:
+        def search(self, coll, q, genre, beat=None, k=4, form=None):  # books rank first, as in the real index
+            return ([own] if form == "script" else [book(i) for i in range(6)] + [lib, own])[:k]
+
+    got = [c["text"] for c in pick(R(), "hooks", "q", "history", "hook", 4, r, {"history_mary_celeste_archive"})]
+    assert got == ["library hook", "Chapter 0", "Chapter 1", "Chapter 2"]  # the brief's own script is left out
+    got = [c["text"] for c in pick(R(), "hooks", "q", "history", "hook", 4, r)]
+    assert got[:2] == ["own story", "library hook"] and got[2:] == ["Chapter 0", "Chapter 1"]

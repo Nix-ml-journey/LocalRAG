@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 
 from . import checks, chunking, config, grounding, logic, prompts, report, vram
 from . import genre as genre_pack
-from .draft import Drafter, kept
+from .draft import Drafter, pick
 from .ingest import Ingest
 from .llm import LLM
 from .refine import Refiner
@@ -20,6 +20,20 @@ log = logging.getLogger("ragscript")
 def parse_json(s: str):
     m = re.search(r"[\[{].*[\]}]", s, re.S)
     return json.loads(m.group(0))
+
+
+# an item number at a line start: "1.", "2)", "**3.**", "Hook 1:"; one digit, so a year ("1872.") is no item
+_HOOK_ITEM = re.compile(r"(?mi)^\s*(?:\*\*|__)?(?:hook\s*)?[1-9]\s*[.):](?:\*\*|__)?\s+")
+
+
+def parse_hooks(out):
+    """Up to three hooks from the model's numbered list, without markdown (`**The Ticket**`), which would otherwise
+    reach the narration. A reply without numbers is one hook, as before."""
+    def clean(h):
+        body = re.sub(r"^\s*(\*\*|__)[^*_\n]{1,60}\1\s*[:.\-—]?\s*", "", h)  # a bold title before the hook
+        return re.sub(r"\*\*|__", "", body if body.strip() else h).strip()
+    hooks = [clean(h) for h in _HOOK_ITEM.split(out)[1:]]
+    return [h for h in hooks if h][:3] or [out.strip()]
 
 
 def load_banned(cfg):
@@ -161,11 +175,9 @@ class Pipeline:
     # ---- stage 1 -------------------------------------------------------
     def hooks(self, brief, genre, style="", avoid=()):
         g = genre_pack.load(self.cfg, genre, style)
-        ex = kept(self.ret.search("hooks", brief, g.slug, beat="hook", k=self._k() + len(avoid)), avoid)[:self._k()]
-        out = self._ask("hooks", dict(brief=brief, genre=g.slug, genre_rules=g.rules,
-                                      hook_examples="\n\n".join(f"- {c['text']}" for c in ex)))
-        hooks = [h.strip() for h in re.split(r"(?m)^\s*\d+[.)]\s+", out)[1:] if h.strip()]
-        return hooks[:3] or [out]
+        ex = pick(self.ret, "hooks", brief, g.slug, "hook", self._k(), self.cfg["retrieval"], avoid)
+        return parse_hooks(self._ask("hooks", dict(brief=brief, genre=g.slug, genre_rules=g.rules,
+                                                   hook_examples="\n\n".join(f"- {c['text']}" for c in ex))))
 
     def _json(self, stage, tpl_vars, temps, check=lambda d: None, **kw):
         """Model output parsed as JSON: one attempt per temperature in `temps`; `check` raises if the content is
