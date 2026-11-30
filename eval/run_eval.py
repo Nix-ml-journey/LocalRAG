@@ -96,8 +96,9 @@ def run(retrieval_only=False, ids=None, minutes=None, label=None):
         hits.append(hit)
         line = f"{b['id']:<14} retrieval={'HIT ' if hit else 'MISS'}"
         if not retrieval_only:
-            h = pl.hooks(b["brief"], b["genre"])[0]
-            r = pl.write(b["brief"], b["genre"], minutes or b["minutes"], h, progress=lambda m: None)
+            own = set(b.get("expect_sources", []))  # the brief's own example story is no style example for it
+            h = pl.hooks(b["brief"], b["genre"], avoid=own)[0]
+            r = pl.write(b["brief"], b["genre"], minutes or b["minutes"], h, progress=lambda m: None, avoid=own)
             s = r["stats"]
             reports.append(s)
             if dest:

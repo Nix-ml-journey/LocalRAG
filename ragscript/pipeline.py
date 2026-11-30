@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 
 from . import checks, chunking, config, grounding, logic, prompts, report, vram
 from . import genre as genre_pack
-from .draft import Drafter
+from .draft import Drafter, kept
 from .ingest import Ingest
 from .llm import LLM
 from .refine import Refiner
@@ -159,9 +159,9 @@ class Pipeline:
             lambda text: self._ask("tagger", {"text": text}, temperature=0.1, max_tokens=200))
 
     # ---- stage 1 -------------------------------------------------------
-    def hooks(self, brief, genre, style=""):
+    def hooks(self, brief, genre, style="", avoid=()):
         g = genre_pack.load(self.cfg, genre, style)
-        ex = self.ret.search("hooks", brief, g.slug, beat="hook", k=self._k())
+        ex = kept(self.ret.search("hooks", brief, g.slug, beat="hook", k=self._k() + len(avoid)), avoid)[:self._k()]
         out = self._ask("hooks", dict(brief=brief, genre=g.slug, genre_rules=g.rules,
                                       hook_examples="\n\n".join(f"- {c['text']}" for c in ex)))
         hooks = [h.strip() for h in re.split(r"(?m)^\s*\d+[.)]\s+", out)[1:] if h.strip()]
@@ -192,7 +192,9 @@ class Pipeline:
         return narrator, beats, total
 
     # ---- stages 3 to 6 -------------------------------------------------
-    def write(self, brief, genre, minutes, hook, style="", progress=print):
+    def write(self, brief, genre, minutes, hook, style="", progress=print, avoid=()):
+        """The finished script for `brief`, saved to output/. `avoid`: narration-script examples to leave out (an eval
+        passes the brief's own example story; see draft.kept)."""
         g = genre_pack.load(self.cfg, genre, style)
         slug = g.slug  # normalised name: matches data/<slug>/ and the retrieval filter
 
@@ -213,7 +215,7 @@ class Pipeline:
         details = report.details_of(beats)
         story = Story(brief, g, narrator, total, minutes, hook, notes, outline_txt, details, beats[-1].payoff)
 
-        sections = self.drafter.draft(story, beats, ledger, outline_txt, stage)
+        sections = self.drafter.draft(story, beats, ledger, outline_txt, stage, avoid)
         parts = self.refiner.run(sections, story, stage)
         script, finish_notes = finish(parts, self.cfg["checks"], g.grounded, ledger.cited_text, stage,
                                       lambda lore, sent: self._ask("verify", dict(lore=lore, sentence=sent),

@@ -36,6 +36,7 @@ class Store:
         self.cols = {n: self.client.get_or_create_collection(n, metadata={"hnsw:space": "cosine"})
                      for n in COLLECTIONS}
         self._bm25 = {}
+        self._query = (None, None)  # the last query and its vector: one beat searches the same text several times
 
     def embed(self, texts):
         return self._embed(texts)
@@ -70,7 +71,9 @@ class Store:
         and run, used by the retriever."""
         if col.count() == 0:
             return []
-        r = col.query(query_embeddings=self.embed([query]), n_results=min(n, col.count()), where=where)
+        if self._query[0] != query:
+            self._query = (query, self.embed([query]))
+        r = col.query(query_embeddings=self._query[1], n_results=min(n, col.count()), where=where)
         return [{"id": i, "text": d, "meta": m, "distance": x}
                 for i, d, m, x in zip(r["ids"][0], r["documents"][0], r["metadatas"][0], r["distances"][0])]
 

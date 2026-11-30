@@ -29,9 +29,13 @@ def file_meta(rel: str, fm: dict, text: str, h: str, state: dict, llm_fn):
     parts = rel.split("/")
     # the same slug `genre.load` searches with: data/True Crime/ must match --genre "true crime"
     meta = {"genre": "any" if parts[0] == "hooks" else slugify(parts[0]), "source": rel}
-    for k in TAG_KEYS + ("views", "retention", "form"):  # form: script marks a narration example, not a book
+    for k in TAG_KEYS + ("views", "retention"):
         if fm.get(k) is not None:
             meta[k] = fm[k]
+    if fm.get("form") is not None:  # form: script marks a narration example; the store matches it exactly
+        meta["form"] = str(fm["form"]).strip().lower()
+        if meta["form"] != "script":
+            log.warning("%s: front matter form: %r is not 'script'; it is used as a book", rel, fm["form"])
     if parts[0] != "hooks" and any(k not in meta for k in TAG_KEYS):
         tags = state["tags"].get(h)
         if tags is None:

@@ -346,7 +346,8 @@ def test_narration_scripts_are_found_apart_from_books(tmp_path, monkeypatch):
 def test_style_examples_are_mostly_scripts_with_one_book_for_period():
     from ragscript.draft import Drafter
     cfg = config.load()
-    script = lambda i: {"id": f"s{i}", "text": f"script {i}", "meta": {"form": "script"}}  # noqa: E731
+    script = lambda i: {"id": f"s{i}", "text": f"script {i}",  # noqa: E731
+                          "meta": {"form": "script", "source": f"horror/horror_s{i}.md"}}
     book = lambda i: {"id": f"b{i}", "text": f"book {i}", "meta": {}}  # noqa: E731
 
     class R:
@@ -362,3 +363,30 @@ def test_style_examples_are_mostly_scripts_with_one_book_for_period():
     assert texts(R(5)) == ["script 0", "script 1", "script 2", "book 0"]
     assert texts(R(1)) == ["script 0", "book 0", "book 1", "book 2"]  # too few scripts: books fill the rest
     assert texts(R(0)) == ["book 0", "book 1", "book 2", "book 3"]  # a genre with no scripts works as before
+
+    class Crowded(R):  # the real ranking: script chunks match a beat best, so they lead the unfiltered list too
+        def search(self, coll, q, genre, beat=None, k=4, form=None):
+            pool = [script(i) for i in range(self.n)] + ([] if form == "script" else [book(i) for i in range(8)])
+            return pool[:k]
+
+    assert texts(Crowded(12))[-1] == "book 0"  # 12 scripts per beat still leave room for the book chunk
+
+    # an eval leaves out the brief's own example story, and still fills every slot
+    own = Drafter(R(5), None, None, cfg, [])._style("q", "horror", "hook", 4, avoid={"horror_s0"})
+    assert [c["text"] for c in own] == ["script 1", "script 2", "script 3", "book 0"]
+
+
+def test_kept_drops_only_the_named_scripts():
+    from ragscript.draft import kept
+    chunks = [{"meta": {"form": "script", "source": "horror/horror_night_shift.md"}},
+              {"meta": {"form": "script", "source": "horror/horror_snowplow.md"}},
+              {"meta": {"source": "horror/horror_night_shift.md"}},  # same name but a book: kept
+              {"meta": {"source": "history/lore_mary_celeste.md"}}]
+    assert kept(chunks, {"horror_night_shift", "lore_mary_celeste"}) == chunks[1:]
+    assert kept(chunks, ()) == chunks
+
+
+def test_the_form_tag_is_read_whatever_its_case():
+    from ragscript.ingest import file_meta
+    fm = {"subgenre": "x", "tone": "y", "pov": "z", "form": " Script"}
+    assert file_meta("horror/a.md", fm, "t", "h", {"tags": {}}, None)[0]["form"] == "script"

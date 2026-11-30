@@ -2,11 +2,19 @@
 retry once, and keep a rolling summary and word budget. `Drafter.draft` is the one interface the pipeline uses."""
 import logging
 from dataclasses import replace
+from pathlib import Path
 
 from . import checks
 from .refine import clean_reply, draft_issues
 
 log = logging.getLogger("ragscript")
+
+
+def kept(chunks, avoid):
+    """`chunks` without the narration scripts named in `avoid` (file names without .md). An eval passes a brief's own
+    example story here, so the script is not written from its own plot; books and lore are never left out."""
+    return [c for c in chunks if not (c["meta"].get("form") == "script"
+                                      and Path(c["meta"]["source"]).stem in avoid)]
 
 
 class Drafter:
@@ -16,10 +24,10 @@ class Drafter:
     def __init__(self, ret, ask, k, cfg, banned):
         self.ret, self.ask, self.k, self.cfg, self.banned = ret, ask, k, cfg, banned
 
-    def draft(self, story, beats, ledger, outline_txt, stage):
+    def draft(self, story, beats, ledger, outline_txt, stage, avoid=()):
         """The drafted sections [(beat, text)] for every beat of the outline. Each section's beat is a copy whose
         `words` is the budget that section was written for (the rolling budget); polish and the length fit read it.
-        The outline's own `beats` are never changed, so their `words` stays the planned size."""
+        The outline's own `beats` are never changed, so their `words` stays the planned size. `avoid`: see `kept`."""
         genre, summary, sections = story.genre, "(nothing written yet)", []
         budgets = [b.words for b in beats]
         for i, b in enumerate(beats):
@@ -29,9 +37,9 @@ class Drafter:
             b = replace(b, words=budgets[i])
             k = self.k()  # re-read each beat: an OOM retry may have halved num_ctx
             q = f"{b.title} {b.summary}"
-            examples = self._style(q, genre.slug, b.beat, k)
+            examples = self._style(q, genre.slug, b.beat, k, avoid)
             if b.beat == "outro":  # use the endings library for the last beat
-                examples += self.ret.search("hooks", q, genre.slug, beat="ending", k=k)
+                examples += kept(self.ret.search("hooks", q, genre.slug, beat="ending", k=k + len(avoid)), avoid)[:k]
             lore = self.ret.search("lore", f"{story.brief} {q}", genre.slug, k=k)
             beat_txt = f"{b.beat}: {b.title} - {b.summary}"
             for key, label in (("place", "Where the narrator is for this whole beat"),
@@ -65,15 +73,19 @@ class Drafter:
                                    temperature=0.2, max_tokens=300)
         return sections
 
-    def _style(self, q, genre, beat, k):
+    def _style(self, q, genre, beat, k, avoid=()):
         """`k` style examples for one beat: narration scripts (front matter `form: script`) first, then book chunks
         for period and voice, at most `retrieval.book_examples` of them unless scripts run short. Books outnumbered
         the scripts about 100 to 1, so a plain search gave 95% book prose. Each kind prefers this beat's chunks."""
         def find(form=None, n=k):
-            return (self.ret.search("scripts", q, genre, beat=beat, k=n, form=form)
-                    or self.ret.search("scripts", q, genre, k=n, form=form))
-        scripts = find("script")[:k - min(self.cfg["retrieval"]["book_examples"], k - 1)]
-        books = [c for c in find(n=2 * k) if c["meta"].get("form") != "script"]
+            n += len(avoid)  # room for the chunks `kept` drops
+            return kept(self.ret.search("scripts", q, genre, beat=beat, k=n, form=form)
+                        or self.ret.search("scripts", q, genre, k=n, form=form), avoid)
+        r = self.cfg["retrieval"]
+        scripts = find("script")[:k - min(r["book_examples"], k - 1)]
+        # books carry no form tag, so they are what is left of an unfiltered search; scripts rank high, so take the
+        # whole candidate list or a genre with many scripts gets no book at all
+        books = [c for c in find(n=r["candidates"]) if c["meta"].get("form") != "script"]
         return scripts + books[:k - len(scripts)]
 
     @staticmethod
