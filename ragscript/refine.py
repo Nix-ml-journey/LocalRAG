@@ -333,7 +333,7 @@ class Refiner:
                         "with a more specific word for the rest", use.index(max(use))))
         for phrase, n in checks.repeated_wording(text):
             if n > ck["wording_max"]:
-                held = [i for i, p in enumerate(parts) if phrase in " ".join(spoken_words(p))]
+                held = [i for i, p in enumerate(parts) if logic.uses(phrase, p)]
                 if held:
                     out.append((f'the phrase "{phrase}" returns in the same words; say it a new way here', held[-1]))
         return out
@@ -345,7 +345,7 @@ class Refiner:
         wmax, last = self.cfg["checks"]["wording_max"], last_section(parts)
         out = []
         for phrase, n in logic.detail_wording("\n\n".join(parts), story.details, wmax):
-            use = [" ".join(spoken_words(p)).count(phrase) if i != last else 0 for i, p in enumerate(parts)]
+            use = [logic.uses(phrase, p) if i != last else 0 for i, p in enumerate(parts)]
             out.append((f'the detail "{phrase}" comes back in the same words; describe it in new words here or leave '
                         "it out", use.index(max(use)) if max(use) else last, n - wmax))
         return out

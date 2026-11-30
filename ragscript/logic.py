@@ -104,13 +104,19 @@ def detail_wording(text, names, limit):
     named as a detail ("the alcove") are left alone."""
     w = spoken_words(text)
     pairs_in_text = Counter(zip(w, w[1:]))
-    out = []
+    out = {}  # by phrase: two details named "salt-crusted railing" and "salt-crusted gloves" are one repeat, not two
     for name in dict.fromkeys(n for n in names if n):
         nw = spoken_words(name)
         pairs = [p for p in zip(nw, nw[1:]) if all(x not in FUNC and len(x) >= 3 for x in p)]
         if pairs and pairs_in_text[best := max(pairs, key=pairs_in_text.__getitem__)] > limit:
-            out.append((" ".join(best), pairs_in_text[best]))
-    return out
+            out[" ".join(best)] = pairs_in_text[best]
+    return list(out.items())
+
+
+def uses(phrase, text):
+    """How often `phrase` occurs in `text` as whole spoken words ("old binding" is not in "bold binding")."""
+    w, p = spoken_words(text), phrase.split()
+    return sum(w[i:i + len(p)] == p for i in range(len(w) - len(p) + 1))
 
 
 def detail_overuse(parts, names, limit):

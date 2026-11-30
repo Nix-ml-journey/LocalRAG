@@ -383,3 +383,16 @@ def test_one_rejected_overuse_rewrite_does_not_stop_the_others():
     out = Refiner(ask, cfg, []).fix_overuse(parts, story)
     assert out[1] == "The wind rose in the hall." and out[2] == parts[2]
     assert any("rejected" in n for n in story.notes) and any("Rewrote section 2" in n for n in story.notes)
+
+
+def test_the_repeat_score_counts_each_extra_use_once_and_picks_the_section_by_whole_words():
+    from ragscript import genre
+    from ragscript.refine import Refiner
+    cfg = config.load()
+    st = Story("b", genre.load(cfg, "horror"), "E", 750, 5, notes=[], details=["salt-crusted railing", "salt-crusted gloves"])
+    parts = ["The salt crusted railing. Salt crusted gloves.", "Salt crusted ropes. Salt crusted deck.", "I left."]
+    assert Refiner(None, cfg, []).repeat_score(parts, st) == 2  # 4 uses, 2 allowed
+    st = Story("b", genre.load(cfg, "horror"), "E", 750, 5, notes=[], details=["old binding"])
+    parts = ["The bold binding. The bold binding. The bold binding.", "The old binding. The old binding. The old binding.",
+             "I left."]
+    assert Refiner(None, cfg, []).same_words(parts, st)[0][1] == 1  # the section that really says it, not "bold"

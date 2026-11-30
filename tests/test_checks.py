@@ -292,3 +292,11 @@ def test_detail_wording_counts_an_outline_detail_said_in_the_same_words():
     assert logic.detail_wording(text, ["vellum rasp"], 3) == []  # at the limit is fine
     assert logic.detail_wording("Wet concrete. Wet concrete. Wet concrete.", ["wet concrete smell"], 2) == [
         ("wet concrete", 3)]  # any content-word pair of the name; the setting ("the alcove") is never counted
+
+
+def test_a_detail_phrase_is_counted_as_whole_words_and_once_per_phrase():
+    from ragscript import logic
+    assert logic.uses("old binding", "The bold binding cracked. The old binding held.") == 1  # not inside "bold"
+    text = "The salt crusted railing. Salt crusted gloves. Salt crusted ropes. Salt crusted deck."
+    # two details whose names share their best pair are one repeat, so its extra uses are not counted twice
+    assert logic.detail_wording(text, ["salt-crusted railing", "salt-crusted gloves"], 2) == [("salt crusted", 4)]
