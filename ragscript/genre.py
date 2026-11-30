@@ -16,9 +16,11 @@ GROUNDED_RULE = (
 def common_rule(cfg) -> str:
     """Rules every genre shares: tense and cue discipline were the two things small models broke in every genre."""
     n = cfg["style"]["max_pause_per_section"]
+    where = " and ".join(b.replace("_", " ") for b in cfg["checks"]["pause_beats"])  # the code removes it elsewhere
     return ("NARRATION RULES (all genres): write the story in the past tense from the first sentence to the last and "
-            "never switch to present tense. Use the [PAUSE] cue at most " + ("once" if n == 1 else f"{n} times") +
-            " per section and only right before a reveal, never for ordinary beats.")
+            f"never switch to present tense. Use the [PAUSE] cue only in the {where}, at most "
+            + ("once" if n == 1 else f"{n} times") + " per section and only right before a reveal, never for "
+            "ordinary beats and never to end a section on a short line.")
 
 
 @dataclass(frozen=True)

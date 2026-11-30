@@ -290,7 +290,9 @@ def test_fix_overuse_rewrites_a_section_that_still_holds_the_detail_but_not_the_
 
     story = Story("b", g, "Eli", 750, 5, notes=[], details=["brass key"])
     out = Refiner(ask, cfg, []).fix_overuse(parts, story)
-    assert out == [old, old, new, old] and len(asked) == 1  # the 3rd section, not the ending; then no excess is left
+    # the detail's name, said word for word four times, is rewritten until only checks.wording_max (2) uses are
+    # left, never in the ending
+    assert out[3] == old and sum("brass key" in p for p in out) == 2 and len(asked) == 2
     assert "repeated wording" in story.notes[0]
 
 

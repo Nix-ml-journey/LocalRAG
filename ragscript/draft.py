@@ -67,7 +67,8 @@ class Drafter:
             for key, label in (("place", "Where the narrator is for this whole beat"),
                                ("sees", "What the narrator looks at from that place"),
                                ("change", "What this beat adds that is new"),
-                               ("detail", "The one recurring detail to use here, and how it changes"),
+                               ("detail", "The one recurring detail to use here, and how it changes (show it in "
+                                          "new words each time, never in the words of this name)"),
                                ("plant", "Show this in passing here, concretely, because the ending uses it"),
                                ("payoff", "The final image: exactly the thing planted earlier, shown once more with a "
                                           "new meaning; add nothing new in the last lines")):

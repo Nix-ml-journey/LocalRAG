@@ -76,6 +76,22 @@ def _ending_plan_issues(beats):
 _ARTICLES = {"the", "and", "his", "her", "its", "for", "our", "their"}
 
 
+def detail_wording(text, names, limit):
+    """[(phrase, times)] for each outline detail whose name comes back word for word more than `limit` times. The model
+    copies the detail's name ("vellum rasp" x5, "wet concrete" x6); the five-word check in checks.repeated_wording never
+    sees a two-word name. A pair of content words from the name is counted, so setting phrases the outline never
+    named as a detail ("the alcove") are left alone."""
+    w = spoken_words(text)
+    pairs_in_text = Counter(zip(w, w[1:]))
+    out = []
+    for name in dict.fromkeys(n for n in names if n):
+        nw = spoken_words(name)
+        pairs = [p for p in zip(nw, nw[1:]) if all(x not in FUNC and len(x) >= 3 for x in p)]
+        if pairs and pairs_in_text[best := max(pairs, key=pairs_in_text.__getitem__)] > limit:
+            out.append((" ".join(best), pairs_in_text[best]))
+    return out
+
+
 def detail_overuse(parts, names, limit):
     """[(detail, index of the part)] for each recurring detail that comes back in more than `limit` paragraphs of the
     script: every part holding one of the extra paragraphs. The detail is followed by its most specific word, the one

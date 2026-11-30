@@ -95,6 +95,9 @@ def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, 
         r.flags.append(f"A detail returned in the same words more than {r.motif_limit} times: " + "; ".join(over))
     if over := [f"{n} ({c})" for n, c in r.detail_returns if c > r.motif_limit]:
         r.flags.append(f"A recurring detail came back in more than {r.motif_limit} paragraphs: " + "; ".join(over))
+    if same := logic.detail_wording(script, details, ck["wording_max"]):
+        r.flags.append(f"A recurring detail comes back in the same words more than {ck['wording_max']} times: "
+                       + "; ".join(f'"{p}" x{n}' for p, n in same))
     if r.repeated_outside_setting > ck["repeat_flag"]:
         r.flags.append(f"{r.repeated_outside_setting:.1%} of the script repeats phrases that are not part of the setting "
                        "(real repetition: vary or cut them)")

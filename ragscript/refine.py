@@ -336,6 +336,11 @@ class Refiner:
                 held = [i for i, p in enumerate(parts) if phrase in " ".join(spoken_words(p))]
                 if held:
                     out.append((f'the phrase "{phrase}" returns in the same words; say it a new way here', held[-1]))
+        last = last_section(parts)  # the ending reuses its detail on purpose: rewrite another section while one has it
+        for phrase, n in logic.detail_wording(text, story.details, ck["wording_max"]):
+            use = [" ".join(spoken_words(p)).count(phrase) if i != last else 0 for i, p in enumerate(parts)]
+            out.append((f'the detail "{phrase}" comes back in the same words {n} times; describe it in new words here '
+                        "or leave it out", use.index(max(use)) if max(use) else last))
         return out
 
     def fix_overuse(self, parts, story, max_calls=4):
@@ -344,7 +349,11 @@ class Refiner:
         changed (the ending reuses the planted detail on purpose). A rewrite is kept only if it leaves fewer such
         problems and stays near its length."""
         limit, last = self.cfg["checks"]["motif_max"], last_section(parts)
-        count = lambda ps: len(logic.detail_overuse(ps, story.details, limit)) + len(self.worn_words(ps, story))
+        wmax = self.cfg["checks"]["wording_max"]
+
+        def count(ps):  # each extra word-for-word use counts, so a rewrite that removes one of six is kept
+            return (len(logic.detail_overuse(ps, story.details, limit)) + len(self.worn_words(ps, story))
+                    + sum(n - wmax for _, n in logic.detail_wording("\n\n".join(ps), story.details, wmax)))
         tried = set()  # (problem, section) asked for once; a rejected one is skipped, not a reason to stop
         for _ in range(max_calls):
             over = logic.detail_overuse(parts, story.details, limit)

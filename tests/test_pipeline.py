@@ -421,3 +421,14 @@ def test_hook_and_ending_examples_prefer_narration_and_the_library_over_book_cha
     assert got == ["library hook", "Chapter 0", "Chapter 1", "Chapter 2"]  # the brief's own script is left out
     got = [c["text"] for c in pick(R(), "hooks", "q", "history", "hook", 4, r)]
     assert got[:2] == ["own story", "library hook"] and got[2:] == ["Chapter 0", "Chapter 1"]
+
+
+def test_finish_keeps_pause_only_in_the_reveal_and_climax():
+    from ragscript.pipeline import finish
+    ck = config.load()["checks"]
+    parts = ["I walked in.\n\n[PAUSE] It was a gate.", "The lamp went out. [PAUSE] A shape stood there.",
+             "I ran.\n\n[PAUSE]\n\nIt was over."]
+    out, _ = finish(parts, ck, False, {}, lambda m: None, None, beats=["setup", "reveal", "outro"])
+    assert out.count("[PAUSE]") == 1 and "[PAUSE] A shape stood there." in out
+    assert "It was a gate." in out and "It was over." in out  # the words stay, only the cue goes
+    assert finish(parts, ck, False, {}, lambda m: None, None)[0].count("[PAUSE]") == 3  # no beats given: unchanged

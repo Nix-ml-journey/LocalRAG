@@ -283,3 +283,12 @@ def test_trimming_a_tic_word_keeps_the_article_right():
     ck = {"trim_words": ["heavy"], "trim_keep": 0}
     out = checks.trim_tics("A heavy iron key fell. I saw a heavy envelope. An heavy door. A heavy box.", ck)
     assert out == "An iron key fell. I saw an envelope. A door. A box."  # "A iron key" reached three real scripts
+
+
+def test_detail_wording_counts_an_outline_detail_said_in_the_same_words():
+    from ragscript import logic
+    text = "The vellum rasp rose. A dry vellum rasp again. The vellum rasp. The alcove, the alcove, the alcove, the alcove."
+    assert logic.detail_wording(text, ["vellum rasp", "", "dust mote dance"], 2) == [("vellum rasp", 3)]
+    assert logic.detail_wording(text, ["vellum rasp"], 3) == []  # at the limit is fine
+    assert logic.detail_wording("Wet concrete. Wet concrete. Wet concrete.", ["wet concrete smell"], 2) == [
+        ("wet concrete", 3)]  # any content-word pair of the name; the setting ("the alcove") is never counted
