@@ -147,7 +147,33 @@ def test_a_logic_rewrite_is_dropped_only_when_a_second_critic_call_finds_more_ho
 
     assert "logic holes: 1 before, 0 after" in run("NONE")
     assert "logic holes: 1 before, 1 after" in run("2: still two places")  # no new hole: the rewrite stays
-    assert "found more logic holes" in run("2: one hole\n2: another hole")
+    assert "found 2 logic hole(s) there (before: 1)" in run("2: one hole\n2: another hole")
+
+
+def test_the_critics_holes_in_the_ending_reach_the_ending_rewrite(tmp_path):
+    from tests.support import FakeLLM
+    seen = []
+
+    class L(FakeLLM):
+        def chat(self, prompt, **kw):
+            if kw.get("stage") == "critic":
+                return "7: the last image is a lead weight the story never showed"
+            if kw.get("stage") == "ending":
+                seen.append(prompt)
+            return super().chat(prompt, **kw)
+
+    pl = pipeline(tmp_path, L())
+    pl.cfg["checks"]["revise_sections"] = 0  # so the revision does not rewrite the ending first
+    pl.cfg["checks"]["ending_candidates"] = 2  # support.py turns the ending choice off
+    write(pl)
+    assert seen and all("lead weight the story never showed" in p for p in seen)
+
+    seen.clear()  # once the revision has rewritten the ending, its old holes are not passed on
+    pl = pipeline(tmp_path, L())
+    pl.cfg["checks"]["ending_candidates"] = 2
+    pl.refiner.revise_weakest = lambda parts, story, holes: parts[:-1] + ["I set the key down where it began."]
+    write(pl)
+    assert seen and not any("lead weight the story never showed" in p for p in seen)
 
 
 def test_the_critic_reply_is_read_whatever_its_list_format():
@@ -241,7 +267,7 @@ def test_every_over_used_detail_gets_a_rewrite_even_past_the_configured_number()
     g = genre.load(cfg, "horror")
     parts = ["Start here.", "I took the key.", "I held the key.", "I lost the key."]
     calls = []
-    hole = {i: [Issue("logic", 'the recurring detail "key" already came back 3 times')] for i in (1, 2, 3)}
+    hole = {i: [Issue("overuse", 'the recurring detail "key" already came back 3 times')] for i in (1, 2, 3)}
     Refiner(lambda s, v, **kw: calls.append(s) or "Fresh words now.", cfg, []).revise_weakest(
         parts, Story("b", g, "Eli", 750, 5, notes=[]), hole)
     assert calls.count("revise") == 3
@@ -312,3 +338,30 @@ def test_the_critic_is_given_the_place_and_hands_the_tracker_wrote_for_each_sect
     out = Refiner(ask, cfg, []).critique(["I held the logbook.", "I put it down."], story)
     assert "holding=logbook" in seen["critic"]["state"] and "[2]" in seen["tracker"]["text"]
     assert out[1][0].message.startswith("the logbook")
+
+
+def test_the_gate_measures_old_and_new_text_the_same_way():
+    from ragscript.refine import Refiner
+    cfg = config.load()
+    r = Refiner(None, cfg, [])
+    old = "I walked to the door. I opened it slowly. The hall was dark and cold."
+    tense = "I walk to the door. I open it slowly. I see the hall. I feel the cold."
+    assert r.gate(old, old, 15, "") and not r.gate(old, old, 15, "", fewer=True)
+    assert not r.gate(old, tense, 15, "")  # a new tense problem is never kept
+    assert not r.gate(old, "Too short.", 15, "")  # outside the length window
+
+
+def test_a_logic_rewrite_cannot_trade_its_holes_for_a_new_tense_problem():
+    """revise_weakest once compared the old text's issues plus the critic's holes with the new text's issues alone, so a
+    section with two holes could be replaced by one that switched tense."""
+    from ragscript import genre
+    from ragscript.refine import Issue, Refiner
+    cfg = config.load()
+    g = genre.load(cfg, "horror")
+    parts = ["I walked in.", "I walked to the door. I opened it slowly. The hall was dark and cold."]
+    holes = {1: [Issue("logic", "the narrator is in two places"), Issue("dropped", "the key comes back")]}
+    tense = "I walk to the door. I open it slowly. I see the hall. I feel the cold."
+    notes = []
+    out = Refiner(lambda s, v, **kw: tense, cfg, []).revise_weakest(parts, Story("b", g, "Eli", 750, 5, notes=notes),
+                                                                     holes)
+    assert out == parts and "rejected" in notes[0]

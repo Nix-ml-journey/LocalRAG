@@ -13,7 +13,7 @@ import yaml
 from ragscript import config
 from ragscript.pipeline import Pipeline
 from ragscript.refine import AREAS
-from ragscript.report import script_of
+from ragscript.report import script_of, trace_of
 
 COLLECTIONS = ("lore", "scripts", "hooks")
 
@@ -48,12 +48,9 @@ def pairs(dir_a, dir_b):
     return [(found[0][k], found[1][k]) for k in found[0] if k in found[1]]
 
 
-def _brief_of(path):
-    """The brief a saved script was written for: from its trace file in output/, else its title."""
-    trace = config.ROOT / "output" / f"{path.stem}.trace.json"
-    if trace.exists():
-        return json.loads(trace.read_text(encoding="utf-8"))["brief"]
-    return path.read_text(encoding="utf-8").splitlines()[0].lstrip("# ")
+def _brief_of(path, cfg):
+    """The brief a saved script was written for: from its trace, else its title."""
+    return trace_of(path, cfg).get("brief") or path.read_text(encoding="utf-8").splitlines()[0].lstrip("# ")
 
 
 def compare(dir_a, dir_b):
@@ -65,7 +62,7 @@ def compare(dir_a, dir_b):
     for pa, pb in pairs(dir_a, dir_b):
         genre = re.match(r"(.+?)-\d+min-", pa.name).group(1)
         result, disagreed = pl.refiner.compare(script_of(pa.read_text(encoding="utf-8")),
-                                               script_of(pb.read_text(encoding="utf-8")), _brief_of(pa), genre)
+                                               script_of(pb.read_text(encoding="utf-8")), _brief_of(pa, pl.cfg), genre)
         wins = Counter(v for c, v in result.items() if c != "Overall")
         total.update(wins)
         by_area = " ".join(f"{c[:4]}={result.get(c, '-')}" for c in AREAS)
@@ -104,7 +101,8 @@ def run(retrieval_only=False, ids=None, minutes=None, label=None):
             s = r["stats"]
             reports.append(s)
             if dest:
-                shutil.copy(r["path"], dest / r["path"].name)
+                for f in (r["path"], r["path"].with_suffix(".trace.json")):  # the trace lets the copy be re-measured
+                    shutil.copy(f, dest / f.name)
             line += (f" words={s.words}/{s.target_words} rep={s.repeated_phrase_rate:.1%}"
                      f" pauses/min={s.pauses_per_minute:.1f} tense={'NOT-PAST' if s.mixed_tense else 'ok'}"
                      f" sent={s.avg_sentence_words} rep-outside={s.repeated_outside_setting:.1%}"

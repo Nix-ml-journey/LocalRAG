@@ -57,13 +57,15 @@ def test_compare_prompt_fills_every_placeholder():
 def test_the_brief_of_a_saved_script_comes_from_its_trace_else_from_its_title(tmp_path, monkeypatch):
     import json as _json
     from eval import run_eval
+    cfg = config.load()  # before ROOT moves: config.yaml stays in the project
     monkeypatch.setattr(config, "ROOT", tmp_path)
     (tmp_path / "output").mkdir()
     with_trace, without = tmp_path / "horror-5min-a-1119-070334.md", tmp_path / "horror-5min-b-1119-070335.md"
     with_trace.write_text("# A Title\n", encoding="utf-8")
     without.write_text("# Another Title\n\nbody", encoding="utf-8")
     (tmp_path / "output" / "horror-5min-a-1119-070334.trace.json").write_text(_json.dumps({"brief": "the real brief"}))
-    assert run_eval._brief_of(with_trace) == "the real brief" and run_eval._brief_of(without) == "Another Title"
+    assert run_eval._brief_of(with_trace, cfg) == "the real brief"
+    assert run_eval._brief_of(without, cfg) == "Another Title"
 
 
 def test_eval_with_unknown_ids_stops_with_a_message_instead_of_dividing_by_zero():

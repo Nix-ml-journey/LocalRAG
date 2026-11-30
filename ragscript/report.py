@@ -6,6 +6,7 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import checks, config, grounding, logic
 from .grounding import clean_narration
@@ -40,6 +41,30 @@ class Report:
         return self.pause_cues / self.minutes
 
 
+FACT_COPY = "## Fact-check copy (annotated script)"
+
+
+def _beat_field(b, k):
+    return b[k] if isinstance(b, dict) else getattr(b, k)  # a Beat, or a Beat saved as a dict in the trace
+
+
+def details_of(beats):
+    """The names of the outline's recurring details ("salt" from "salt: how it changes")."""
+    return [_beat_field(b, "detail").split(":")[0].strip() for b in beats]
+
+
+def setting_of(brief, beats):
+    """The story's setting words: the brief plus each beat's place, sees and detail. Repeats that hold one of them are
+    the setting, not a habit. The one definition, for the pipeline and for a re-measure."""
+    return checks.setting_words(brief, *[" ".join(_beat_field(b, k) for k in ("place", "sees", "detail")) for b in beats])
+
+
+def context(brief, beats, *, target_words, minutes, grounded, refs, cited_text):
+    """Everything `build` needs besides the script and config: saved in the trace so a script can be measured again."""
+    return dict(brief=brief, outline=[b if isinstance(b, dict) else vars(b) for b in beats], target_words=target_words,
+                minutes=minutes, grounded=grounded, refs=list(refs), cited_text=cited_text)
+
+
 def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, cfg, notes, brief="", details=(),
           setting=frozenset()) -> Report:
     """Measure `script`. refs: every source chunk text shown to the model; cited_text: {S number: chunk text};
@@ -59,7 +84,7 @@ def build(script, *, target_words, minutes, refs, cited_text, grounded, banned, 
         uncited_facts=grounding.uncited_facts(script) if grounded else [],
         pause_cues=script.count("[PAUSE]"), minutes=minutes,
         mixed_tense=checks.mixed_tense(script, ck),
-        overused_words=checks.overused_words(script, ck, skip=checks.topic_words(brief)),
+        overused_words=checks.overused_words(script, ck, skip=checks.crutch_skip(brief, details)),
         repeated_wording=checks.repeated_wording(script), motif_limit=ck["motif_max"], notes=notes,
         detail_returns=logic.detail_returns(script, details),
         repeated_outside_setting=round(checks.repeated_rate_outside(script, ck["repeated_ngram"], setting), 4))
@@ -152,7 +177,7 @@ def render(doc: Doc, script, report) -> str:
         L += [f"  - {s}" for s in r.uncited_facts]
     L += [f"- Note: {n}" for n in r.notes]
     if clean != script:  # the version with every [S#] tag and {{INVENTED}} mark, for locating what the Checks list names
-        L += ["", "## Fact-check copy (annotated script)", "", script]
+        L += ["", FACT_COPY, "", script]
     return "\n".join(L) + "\n"
 
 
@@ -160,6 +185,37 @@ def script_of(md):
     """The narration of a rendered file: the text between its '## Script' heading and the next '## ' heading."""
     m = re.search(r"(?ms)^## Script\s*\n(.*?)(?=^## |\Z)", md)
     return m.group(1).strip() if m else md
+
+
+def trace_of(md_path, cfg):
+    """The trace saved with a script: next to it, else in output_dir (eval label copies once held only the .md).
+    {} when there is none."""
+    name = Path(md_path).with_suffix(".trace.json").name
+    for p in (Path(md_path).with_suffix(".trace.json"), config.path(cfg, "output_dir") / name):
+        if p.exists():
+            return json.loads(p.read_text(encoding="utf-8"))
+    return {}
+
+
+def measure_saved(md_path, cfg, banned=()):
+    """The Report of a saved script, measured again with the current checks: the annotated copy when there is one (the
+    fact checks need its [S#] tags and marks), and the measurement context from its trace. Traces from before the
+    context was saved give the brief and outline; the target, length and grounding then come from the file itself."""
+    md = Path(md_path).read_text(encoding="utf-8")
+    script = md.split(FACT_COPY, 1)[1].strip() if FACT_COPY in md else script_of(md)
+    t = trace_of(md_path, cfg)
+    ctx = t.get("measure")
+    if ctx is None:
+        head = re.search(r"Target: (\d+) min · \d+ words \(target (\d+)\)", md)
+        if not head:
+            raise ValueError(f"{md_path}: no measurement context in its trace and no target line in the file")
+        ctx = dict(brief=t.get("brief", ""), outline=t.get("outline", []), target_words=int(head.group(2)),
+                   minutes=int(head.group(1)), grounded=FACT_COPY in md, refs=[], cited_text={})
+    beats = ctx["outline"]
+    return build(script, target_words=ctx["target_words"], minutes=ctx["minutes"], refs=ctx["refs"],
+                 cited_text={int(k): v for k, v in ctx["cited_text"].items()}, grounded=ctx["grounded"],
+                 banned=banned, cfg=cfg, notes=[], brief=ctx["brief"], details=details_of(beats),
+                 setting=setting_of(ctx["brief"], beats))
 
 
 def save(out_dir, slug, minutes, brief, md, trace):

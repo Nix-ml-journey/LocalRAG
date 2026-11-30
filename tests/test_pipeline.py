@@ -43,7 +43,7 @@ def test_verify_uses_the_lore_chunk_that_matches_the_sentence(tmp_path):
     class L(FakeLLM):
         def chat(self, prompt, **kw):
             if kw.get("stage") == "verify":
-                lore, sentence = prompt.split("Sentence from the script:")
+                lore, sentence = kw["vars"]["lore"], kw["vars"]["sentence"]
                 return "YES" if "Morehouse" in sentence and "Gibraltar in November" in lore else "NO"
             text = super().chat(prompt, **kw)
             if kw.get("stage") == "section" and not self.written[1:]:
@@ -253,3 +253,21 @@ def test_package_answers_must_hold_lists():
     for bad in ({"titles": "The Ship"}, {"titles": []}, {"titles": ["A"], "tags": "ghost, sea"}):
         with pytest.raises(ValueError):
             _valid_package(bad)
+
+
+def test_a_saved_script_is_measured_again_the_same_way_from_its_file_and_trace(tmp_path):
+    from ragscript import report
+    pl = pipeline(tmp_path)
+    r = write(pl)
+    again = report.measure_saved(r["path"], pl.cfg, pl.banned)
+    first = r["stats"]
+    assert (again.words, again.repeated_outside_setting, again.overused_words, again.detail_returns) == \
+        (first.words, first.repeated_outside_setting, first.overused_words, first.detail_returns)
+
+
+def test_the_report_never_lists_a_crutch_word_the_rewrite_was_told_to_keep():
+    from ragscript import checks
+    text = " ".join(["The lantern swung."] * 8 + ["I walked on."] * 8)
+    ck = config.load()["checks"]
+    assert "lantern" in dict(checks.overused_words(text, ck))
+    assert "lantern" not in dict(checks.overused_words(text, ck, skip=checks.crutch_skip("a night walk", ["lantern"])))

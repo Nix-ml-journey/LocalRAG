@@ -1,7 +1,8 @@
 """Fact grounding for history-style genres: [S#] citations and the {{INVENTED: ...}} mark protocol.
 
-This module is the only place that knows how a mark is written, found, counted, removed or relabelled; every other
-module goes through these functions. It also holds the Verify step, which checks the sentences the code cannot trust."""
+This module is the only place that knows how a mark is written, found, counted or relabelled (text.unmark strips its
+delimiters for counting words); every other module goes through these functions. It also holds the Verify step,
+which checks the sentences the code cannot trust."""
 import re
 
 from .text import CUE, sentences, words
@@ -13,11 +14,6 @@ MARK = re.compile(r"\{\{INVENTED:\s*(.*?)\}\}", re.S)
 def invented(text):
     """The text of every INVENTED mark."""
     return MARK.findall(text)
-
-
-def unmark(text):
-    """The text with the mark delimiters turned into spaces and the marked words kept (for counting words)."""
-    return re.sub(r"\{\{INVENTED:|\}\}", " ", text)
 
 
 def drop_marks(text):

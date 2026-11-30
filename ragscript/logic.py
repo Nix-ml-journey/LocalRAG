@@ -6,9 +6,7 @@ checks.py."""
 import re
 from collections import Counter
 
-from .checks import FUNC, content_set, stem
-from .grounding import unmark
-from .text import CUE, sentences, words
+from .text import CUE, FUNC, PAST_IRREGULAR, content_set, sentences, spoken_words, stem, unmark, words
 
 
 _ABSTRACT = re.compile(r"\b(establish\w*|sense of|growing|presence of|realization|transition|introduc\w+|clarified|"
@@ -82,7 +80,7 @@ def detail_overuse(parts, names, limit):
     """[(detail, index of the part)] for each recurring detail that comes back in more than `limit` paragraphs of the
     script: every part holding one of the extra paragraphs. The detail is followed by its most specific word, the one
     found in the fewest paragraphs, as in detail_returns."""
-    paras = [(i, set(words(unmark(p)))) for i, part in enumerate(parts) for p in re.split(r"\n\s*\n", part)]
+    paras = [(i, set(spoken_words(p))) for i, part in enumerate(parts) for p in re.split(r"\n\s*\n", part)]
     out = []
     for name in dict.fromkeys(n for n in names if n):
         keys = [w for w in words(name) if len(w) >= 3 and w not in FUNC and w not in _ARTICLES]
@@ -98,7 +96,7 @@ def detail_returns(text, names):
     """How many paragraphs of the script bring back each named recurring detail: [(name, paragraphs)], most first. The
     detail is followed by its most specific word, the one found in the fewest paragraphs, so a common word in the name
     ("floor" in "floor wax") cannot inflate the count."""
-    paras = [set(words(unmark(p))) for p in re.split(r"\n\s*\n", text)]
+    paras = [set(spoken_words(p)) for p in re.split(r"\n\s*\n", text)]
     out = {}
     for name in names:
         key = [w for w in words(name) if len(w) >= 3 and w not in FUNC and w not in _ARTICLES]
@@ -133,35 +131,48 @@ _PREP = {"on", "in", "at", "near", "from", "under", "beside", "behind", "with", 
 def unused_objects(text, top=3):
     """Objects the narrator finds or notices that are never mentioned again: a simple word count, so it is only a hint
     for the critic. Returns up to `top` head nouns."""
-    w = [stem(x) for x in words(unmark(text))]
+    w = [stem(x) for x in spoken_words(text)]
     out = []
     for m in _FOUND.finditer(unmark(text)):
         phrase = []
         for x in m.group(1).split():
             if x.lower() in _PREP:
                 break
-            phrase.append(x.lower())
+            # "noticed the marginalia immediately": a later -ly word is an adverb; a first one is the thing ("jelly")
+            if not (phrase and x.lower().endswith("ly")):
+                phrase.append(x.lower())
         head = phrase[-1] if phrase else ""
         if len(head) >= 4 and head not in FUNC and w.count(stem(head)) == 1 and head not in out:
             out.append(head)
     return out[:top]
 
 
-_DET = re.compile(r"\b(?:a|an|the|my|his|her|its|their|our)\s+(?:[a-z]+\s+)?([a-z]{4,})\b", re.I)
+# the thing after a determiner is its second word ("the frantic pulse") unless that word is no noun ("the lamp went
+# dark", "the door outside"); then it is the first. An optional adjective slot used to report "went" for the lamp.
+_DET = re.compile(r"\b(?:a|an|the|my|his|her|its|their|our)\s+([a-z]{4,})\b(?:\s+([a-z]{4,})\b)?", re.I)
+_NEGATIVE = {"wasn", "didn", "couldn", "wouldn", "hadn", "weren"}
+_NOT_NOUN = _PREP | {"outside", "inside", "beside", "toward", "towards", "across", "against", "around", "through",
+                     "beneath", "below", "above", "along", "within", "without", "before", "after", "again", "away"}
+
+
+def _no_noun(w):
+    return (w in FUNC or w in _NOT_NOUN or w in PAST_IRREGULAR or w in _NEGATIVE
+            or w.endswith(("ed", "ing", "ly")))
 
 
 def new_in_ending(text, top=4):
-    """Things named in the last paragraph that the rest of the script never mentions: the word after a determiner
-    ("a pinch", "the stamp") whose stem occurs nowhere earlier; verbs and adverbs (-ed, -ing, -ly) are skipped. A word
-    match with no tagger, so it is only a hint for the critic to look at the ending."""
+    """Things named in the last paragraph that the rest of the script never mentions: the noun after a determiner
+    ("a pinch", "the frantic pulse") whose stem occurs nowhere earlier; verbs, adverbs and prepositions are skipped.
+    `top=None` returns all of them (for comparing two endings). A word match with no tagger, so it is only a hint."""
     paras = [p for p in (CUE.sub("", q).strip() for q in re.split(r"\n\s*\n", text)) if p]  # "[PAUSE] I ran." is a line
     if len(paras) < 2:
         return []
-    seen = {stem(w) for w in words(unmark(" ".join(paras[:-1])))}
+    seen = {stem(w) for w in spoken_words(" ".join(paras[:-1]))}
     out = []
     for m in _DET.finditer(unmark(paras[-1])):
-        w = m.group(1).lower()
-        if w not in FUNC and not w.endswith(("ed", "ing", "ly")) and stem(w) not in seen and w not in out:
+        first, second = (x.lower() if x else "" for x in m.groups())
+        w = second if second and not _no_noun(second) else first
+        if not _no_noun(w) and stem(w) not in seen and w not in out:
             out.append(w)
     return out[:top]
 

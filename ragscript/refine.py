@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from . import checks, grounding, logic
+from .text import spoken_words
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,16 @@ def final_issues(text, earlier, cfg, banned):
     return out
 
 
+# the kinds of logic hole the critique reports: the critic's own, and the three code checks it adds so the critic cannot
+# miss them. Callers ask for a kind instead of searching the message text.
+HOLES = ("logic", "dropped", "first_person", "overuse")
+
+
+def last_section(parts, default=0):
+    """Index of the last section that still has text (the repeat guard can empty one)."""
+    return max((j for j, p in enumerate(parts) if p.strip()), default=default)
+
+
 def _note(issues):
     return "; ".join(i.kind + (f" ({i.detail})" if i.detail else "") for i in issues)
 
@@ -128,15 +139,32 @@ class Refiner:
     def __init__(self, ask, cfg, banned):
         self.ask, self.cfg, self.banned = ask, cfg, banned
 
+    def fits(self, new, target):
+        """A rewrite's length stays within length.polish_min..polish_max of `target` words."""
+        ln = self.cfg["length"]
+        return ln["polish_min"] * target <= checks.spoken_count(new) <= ln["polish_max"] * target
+
+    def gate(self, old, new, target, earlier, fewer=False):
+        """The one rule for keeping a rewrite of a section: it `fits` `target`, and it has no more `final_issues` than
+        `old` (strictly fewer when `fewer`), both measured against the same `earlier` text. A pass adds its own extra
+        test after this; none compares its own counts (one once counted the critic's holes for the old text only)."""
+        if not self.fits(new, target):
+            return False
+        a, b = (len(final_issues(t, earlier, self.cfg, self.banned)) for t in (new, old))
+        return a < b if fewer else a <= b
+
     def run(self, sections, story, stage=lambda msg: None):
         """sections: [(beat, drafted text)]. Returns the finished section texts: polished, the worst rewritten, and
         the total length fitted to story.total words."""
         stage("Polishing…")
         parts = self.polish(sections, story)
         stage("Revising weakest sections…")
-        parts = self.revise_weakest(parts, story, self.critique(parts, story))
+        holes, judged = self.critique(parts, story), parts
+        parts = self.revise_weakest(parts, story, holes)
         stage("Choosing the ending…")
-        parts = self.best_ending(parts, story)
+        last = last_section(parts)
+        # the critic's holes in the ending reach the ending rewrite, unless the revision already rewrote that section
+        parts = self.best_ending(parts, story, holes.get(last, []) if parts[last] == judged[last] else [])
         parts = self.dedupe_parts(parts, story)  # before the fit, so the fit sees the real length and makes it up
         parts = self.fix_overuse(parts, story)  # the ending and the dedupe can bring a detail back after the revision
         stage("Fitting length…")
@@ -144,7 +172,7 @@ class Refiner:
 
     def polish(self, sections, story):
         # per section: a whole-script polish call made the model loop and repeat paragraphs
-        ck, ln = self.cfg["checks"], self.cfg["length"]
+        ck = self.cfg["checks"]
 
         def polish_one(bt):
             b, t = bt
@@ -154,7 +182,7 @@ class Refiner:
                 lambda: self.ask("polish", dict(text=t, narrator=story.narrator, genre_rules=story.genre.rules,
                                                 target_words=ref),
                                  temperature=0.5, max_tokens=int(checks.spoken_count(t) * 2.2)),
-                lambda p: (ln["polish_min"] * ref <= checks.spoken_count(p) <= ln["polish_max"] * ref
+                lambda p: (self.fits(p, ref)  # a draft's issues are judged later; polish only guards repeats
                            and checks.repeated_rate(p, ck["repeated_ngram"]) <=
                            checks.repeated_rate(t, ck["repeated_ngram"]) + ck["polish_repeat_slack"]))
 
@@ -180,8 +208,8 @@ class Refiner:
         return out
 
     def critique(self, parts, story):
-        """One model call that reads the whole script and names logic holes: {section index: [Issue("logic", ...)]}.
-        Empty when the model finds none or answers off format."""
+        """One model call that reads the whole script and names logic holes, plus the code checks it cannot miss:
+        {section index: [Issue]} with a kind from HOLES. Empty when nothing is found."""
         numbered = "\n\n".join(f"[{i + 1}]\n{p}" for i, p in enumerate(parts))
         text = "\n\n".join(parts)
         hints = ", ".join(logic.unused_objects(text)) or "(none)"
@@ -198,15 +226,16 @@ class Refiner:
                 out.setdefault(i, []).append(Issue("logic", m.group(2).strip()))
         for noun, i in logic.dropped_then_used(parts):  # a code check, so the critic cannot miss it
             if not any(noun in x.message for x in out.get(i, [])):
-                out.setdefault(i, []).append(Issue("logic", f"the narrator dropped the {noun} earlier but uses it here"))
-        last = max((j for j, p in enumerate(parts) if p.strip()), default=0)
+                out.setdefault(i, []).append(Issue("dropped", f"the narrator dropped the {noun} earlier but uses it here"))
         if logic.left_first_person("\n\n".join(parts)):
-            out.setdefault(last, []).append(Issue("logic", "the ending leaves the narrator's first person: "
-                                                           "write it as I/my, from what the narrator sees"))
+            out.setdefault(last_section(parts), []).append(Issue(
+                "first_person", "the ending leaves the narrator's first person: write it as I/my, from what the narrator "
+                                "sees"))
         limit = self.cfg["checks"]["motif_max"]
         for name, i in logic.detail_overuse(parts, story.details, limit):  # a detail past its limit: change it here
-            out.setdefault(i, []).append(Issue("logic", f'the recurring detail "{name}" already came back {limit} times '
-                                                        "in earlier paragraphs; remove it here or change it completely"))
+            out.setdefault(i, []).append(Issue("overuse", f'the recurring detail "{name}" already came back {limit} '
+                                                          "times in earlier paragraphs; remove it here or change it "
+                                                          "completely"))
         return out
 
     def compare(self, a, b, brief, genre):
@@ -223,12 +252,14 @@ class Refiner:
         result, _ = self.compare(a, b, story.brief, story.genre.slug)
         return result.get("Ending", "tie") if result.get("Ending", "tie") != "tie" else result.get("Overall", "tie")
 
-    def best_ending(self, parts, story):
+    def best_ending(self, parts, story, problems=()):
         """The ending is the most criticised part and the cheapest to redo: write `checks.ending_candidates - 1` other
         versions of the last section and keep the one the judge prefers (a challenger must win; a tie keeps the
-        current text). A version is only judged when it has the right length and no more problems than the current one."""
-        n, ln = self.cfg["checks"]["ending_candidates"], self.cfg["length"]
-        last = max((j for j, p in enumerate(parts) if p.strip()), default=None)
+        current text). A version is only judged when it has the right length and no more problems than the current one.
+        `problems`: the critic's Issues for the current ending, so the new versions are written to fix them."""
+        fix = "\n".join("- " + x.message for x in problems) or "(none)"
+        n = self.cfg["checks"]["ending_candidates"]
+        last = last_section(parts, default=None)
         if n < 2 or last is None:
             return parts
         before, best = "\n\n".join(parts[:last]), parts[last]
@@ -238,51 +269,52 @@ class Refiner:
                 best,
                 lambda: self.ask("ending", dict(narrator=story.narrator, outline=story.outline,
                                                 payoff=story.payoff or "(none)", ending=best, target_words=words,
+                                                problems=fix,
                                                 before=" ".join(before.split()[-250:])),
                                  temperature=0.9, max_tokens=int(words * 2.2)),
-                lambda t: (ln["polish_min"] * words <= checks.spoken_count(t) <= ln["polish_max"] * words
-                           and len(final_issues(t, before, self.cfg, self.banned)) <=
-                           len(final_issues(best, before, self.cfg, self.banned))
-                           and len(logic.new_in_ending(f"{before}\n\n{t}")) <=
-                           len(logic.new_in_ending(f"{before}\n\n{best}"))))  # no new object in the last image
+                lambda t: (self.gate(best, t, words, before)
+                           # no new object in the last image; uncapped, or 4 new things would tie with 7
+                           and len(logic.new_in_ending(f"{before}\n\n{t}", top=None)) <=
+                           len(logic.new_in_ending(f"{before}\n\n{best}", top=None))))
             if kept and new != best and self.judge(f"{before}\n\n{best}", f"{before}\n\n{new}", story) == "B":
-                best, won = new, won + 1
+                best, won, fix = new, won + 1, "(none)"  # the critic's problems were about the replaced ending
         if won:
             story.notes.append(f"Ending: a rewritten version won the judge's comparison ({won} of {n - 1} challengers).")
         return parts[:last] + [best] + parts[last + 1:]
 
-    def revise_weakest(self, parts, story, logic=None):
+    def revise_weakest(self, parts, story, holes=None):
         """Rewrite the sections with the most issues, worst first, at most `checks.revise_sections` of them. Each is
-        judged against the text before it as it is now; a rewrite is kept only if it has fewer issues and stays near
-        its length."""
-        ln, tried = self.cfg["length"], set()
-        overused = sum(any("recurring detail" in x.message for x in v) for v in (logic or {}).values())
+        judged against the text before it as it is now. `holes` is the critique ({section: [Issue]}). A rewrite passes
+        the `gate`; with no hole to fix it must also leave fewer issues, and with holes a second critique decides."""
+        tried, holes = set(), holes or {}
+        overused = sum(any(x.kind == "overuse" for x in v) for v in holes.values())
         for _ in range(max(self.cfg["checks"]["revise_sections"], overused)):  # every over-used detail gets its fix
             earlier, issues = "", []
             for p in parts:
-                issues.append(final_issues(p, earlier, self.cfg, self.banned) + (logic or {}).get(len(issues), []))
+                issues.append(final_issues(p, earlier, self.cfg, self.banned) + holes.get(len(issues), []))
                 earlier += "\n\n" + p
             i = max((j for j in range(len(parts)) if j not in tried), key=lambda j: len(issues[j]), default=None)
             if i is None or not issues[i]:
                 break
             tried.add(i)
             before, earlier = checks.spoken_count(parts[i]), "\n\n".join(parts[:i])
+            n_holes = sum(x.kind in HOLES for x in issues[i])
             new, kept = attempt(
                 parts[i],
                 lambda: self.ask("revise", dict(text=parts[i], narrator=story.narrator, genre_rules=story.genre.rules,
                                                 target_words=before,
                                                 problems="\n".join("- " + x.message for x in issues[i])),
                                  temperature=0.5, max_tokens=int(before * 2.2)),
-                lambda n: (ln["polish_min"] * before <= checks.spoken_count(n) <= ln["polish_max"] * before
-                           and len(final_issues(n, earlier, self.cfg, self.banned)) < len(issues[i])))
-            holes = sum(x.kind == "logic" for x in issues[i])  # not `logic`: the critic's issues, used next round
-            left = len(self.critique(parts[:i] + [new] + parts[i + 1:], story).get(i, [])) if kept and holes else 0
-            if kept and left > holes:  # the critic is a noisy small model: only a rewrite that adds holes is thrown out
-                story.notes.append(f"Revision of section {i + 1} rejected; "
-                                   "a second critic call found more logic holes there than before.")
+                lambda n: self.gate(parts[i], n, before, earlier, fewer=not n_holes))
+            left = len(self.critique(parts[:i] + [new] + parts[i + 1:], story).get(i, [])) if kept and n_holes else 0
+            # the critic is a noisy small model: only a rewrite that adds holes is thrown out (requiring fewer is, for
+            # one hole, requiring zero, which rejected 13 of 24 rewrites; see docs/design-decisions.md)
+            if kept and left > n_holes:
+                story.notes.append(f"Revision of section {i + 1} rejected; a second critic call found "
+                                   f"{left} logic hole(s) there (before: {n_holes}).")
             elif kept:
                 story.notes.append(f"Revised section {i + 1} to fix: {_note(issues[i])}."
-                                   + (f" (logic holes: {holes} before, {left} after)" if holes else ""))
+                                   + (f" (logic holes: {n_holes} before, {left} after)" if n_holes else ""))
                 parts = parts[:i] + [new] + parts[i + 1:]
             else:
                 story.notes.append(f"Revision of section {i + 1} rejected; polished text kept.")
@@ -293,15 +325,15 @@ class Refiner:
         and a phrase that returns in the same words. The brief's own words and the outline's details are the setting
         and are never listed. The section picked is the one using it most (the last repeat of a phrase)."""
         ck, text = self.cfg["checks"], "\n\n".join(parts)
-        skip = checks.topic_words(story.brief) | checks.setting_words(*story.details)
+        skip = checks.crutch_skip(story.brief, story.details)
         out = []
         for w, _ in checks.overused_words(text, ck, skip=skip):
-            use = [sum(x == w for x in checks.words(grounding.unmark(p))) for p in parts]
+            use = [sum(x == w for x in spoken_words(p)) for p in parts]
             out.append((f'the word "{w}" is used all over the script; use it here at most once, '
                         "with a more specific word for the rest", use.index(max(use))))
         for phrase, n in checks.repeated_wording(text):
             if n > ck["wording_max"]:
-                held = [i for i, p in enumerate(parts) if phrase in " ".join(checks.words(grounding.unmark(p)))]
+                held = [i for i, p in enumerate(parts) if phrase in " ".join(spoken_words(p))]
                 if held:
                     out.append((f'the phrase "{phrase}" returns in the same words; say it a new way here', held[-1]))
         return out
@@ -311,8 +343,7 @@ class Refiner:
         word or a phrase that keeps returning in the same words. The last section is left alone while another can be
         changed (the ending reuses the planted detail on purpose). A rewrite is kept only if it leaves fewer such
         problems and stays near its length."""
-        limit, ln = self.cfg["checks"]["motif_max"], self.cfg["length"]
-        last = max((j for j, p in enumerate(parts) if p.strip()), default=0)
+        limit, last = self.cfg["checks"]["motif_max"], last_section(parts)
         count = lambda ps: len(logic.detail_overuse(ps, story.details, limit)) + len(self.worn_words(ps, story))
         for _ in range(max_calls):
             over = logic.detail_overuse(parts, story.details, limit)
@@ -331,10 +362,7 @@ class Refiner:
                 lambda: self.ask("revise", dict(text=parts[i], narrator=story.narrator, genre_rules=story.genre.rules,
                                                 target_words=before, problems="- " + problem),
                                  temperature=0.5, max_tokens=int(before * 2.2)),
-                lambda n: (ln["polish_min"] * before <= checks.spoken_count(n) <= ln["polish_max"] * before
-                           and len(final_issues(n, earlier, self.cfg, self.banned)) <=
-                           len(final_issues(parts[i], earlier, self.cfg, self.banned))
-                           and count(parts[:i] + [n] + parts[i + 1:]) < worn))
+                lambda n: self.gate(parts[i], n, before, earlier) and count(parts[:i] + [n] + parts[i + 1:]) < worn)
             if not kept:
                 break
             parts = parts[:i] + [new] + parts[i + 1:]

@@ -1,7 +1,6 @@
 """Offline guard for the final length control (Refiner.fit_length): scripts land near the target, and the length fix can
 never re-introduce repeated text. Uses the same stubbed pipeline as test_pipeline_guard.py (see support.py)."""
 import itertools
-import re
 import string
 
 from support import FakeLLM, make_pipeline, write_script
@@ -34,8 +33,7 @@ class LengthLLM(FakeLLM):
             return text
         if kw.get("stage") == "fit":
             self.fit_calls += 1
-            target = int(re.search(r"to about (\d+) words", prompt).group(1))
-            text = prompt.split("Section to rewrite:\n", 1)[1].strip()
+            target, text = kw["vars"]["target_words"], kw["vars"]["text"]
             w = text.split()
             if self.mode == "repeat":
                 return text + "\n\n" + self.written[0]  # pads with text already in the script

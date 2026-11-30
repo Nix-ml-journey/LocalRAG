@@ -5,12 +5,12 @@ Every threshold comes from config.yaml `checks:` (passed in as `ck`); nothing is
 import re
 from collections import Counter
 
-from .grounding import QUOTE, unmark
-from .text import CUE, sentences, words
+from .grounding import QUOTE
+from .text import CUE, FUNC, PAST_IRREGULAR, STOP, content_set, sentences, spoken_words, stem, unmark, words
 
 
 def spoken_count(t: str) -> int:
-    return len(words(unmark(t)))
+    return len(spoken_words(t))
 
 
 def _grams(w, n):
@@ -69,11 +69,6 @@ def drop_repeat_sentences(text, earlier, n, thr, min_words):
     return "\n\n".join(out)
 
 
-def content_set(text):
-    """The distinct content words (4+ letters, no function words) of a stretch of text."""
-    return {w for w in words(unmark(text)) if len(w) >= 4 and w not in FUNC}
-
-
 def drop_similar(text, earlier, thr, min_content):
     """Remove paragraphs that retell an earlier one in different words. The 4-gram guards miss a retelling that
     rewords every phrase, but it still reuses the same content words: a paragraph is dropped when `thr` of the smaller
@@ -104,7 +99,7 @@ def repeated_wording(text, n=5, top=5):
     """Details that return in the same words: [(phrase, times)], most frequent first. A phrase is a run of repeated
     n-grams (with at least 2 content words, so "i was in the" never counts); times is how often its opening n-gram
     starts a run. A recurring detail is fine when it changes; this lists the ones that came back unchanged."""
-    w = words(unmark(text))
+    w = spoken_words(text)
     grams = [tuple(w[i:i + n]) for i in range(len(w) - n + 1)]
     c = Counter(grams)
     runs, i = {}, 0
@@ -177,7 +172,7 @@ def avg_sentence_words(text) -> float:
 
 def repeated_rate(text, n) -> float:
     """Share of n-gram occurrences that belong to an n-gram appearing more than once."""
-    w = words(text)
+    w = spoken_words(text)  # not words(): "invented" from a mark is no spoken word
     grams = [tuple(w[i:i + n]) for i in range(len(w) - n + 1)]
     if not grams:
         return 0.0
@@ -185,12 +180,6 @@ def repeated_rate(text, n) -> float:
     return sum(v for v in c.values() if v > 1) / len(grams)
 
 
-_PAST_IRREGULAR = set("""was were had did could would began broke brought built bought caught chose came dealt dug drew
-drank drove ate fell fed felt fought found fled flew forgot froze got gave went grew hung heard hid held kept knelt knew
-laid led left lent lay lit lost made meant met paid ran rang rose said saw sought sold sent shook shone shot shrank sang
-sank sat slept slid spoke spent spun stood stole stuck stung struck swore swept swam swung took taught tore told thought
-threw understood woke wore wept won wound wrote bit blew bent bound bred clung crept forgave forbade leapt overheard rode
-sprang strode strove trod withdrew dreamt burnt spat""".split())
 # a word after "I" that shows no tense: an adverb, a modal, or a verb whose past is spelt like its present
 _NO_TENSE = set("""never still just also only always finally then even almost barely suddenly slowly quickly again
 should might must too alone myself once ever nearly simply soon instinctively immediately really already
@@ -209,7 +198,7 @@ def tense_mix(text):
         w = w.lower()
         if w in _NO_TENSE or w.endswith("ly"):
             continue
-        if w in _PAST_IRREGULAR or w.endswith("ed") or w in ("couldn", "didn", "wasn", "wouldn", "hadn", "weren"):
+        if w in PAST_IRREGULAR or w.endswith("ed") or w in ("couldn", "didn", "wasn", "wouldn", "hadn", "weren"):
             past += 1
         else:
             pres += 1
@@ -222,14 +211,6 @@ def mixed_tense(text, ck) -> bool:
     name stays for the saved stats.json files."""
     pres, past = tense_mix(text)
     return pres >= ck["tense_floor"] and pres / (pres + past) >= ck["tense_share"]
-
-
-STOP = set("""about above after again against along also always another around because before behind being below between
-beyond could doing during every exactly except further having himself herself itself might never often other
-should since still than their theirs them themselves there these they those though through under until upon
-very were what when where whether which while whose would your yours yourself""".split())
-FUNC = STOP | set("""that with from this they them were been have into over like just when then than what your
-does some only more each even also very much such back there here will""".split())
 
 
 _SHORT_STOP = set("and but for the its his her our was are had has not you who how why can may few all any one two out off "
@@ -247,7 +228,7 @@ def setting_words(*texts):
 def repeated_rate_outside(text, n, setting) -> float:
     """Like `repeated_rate`, but a repeated n-gram that holds a setting word does not count: a night-shift guard story
     will say "screen" and "fan" again and again, and that is the place, not a habit. What is left is real tic."""
-    w = words(text)
+    w = spoken_words(text)
     grams = [tuple(w[i:i + n]) for i in range(len(w) - n + 1)]
     if not grams:
         return 0.0
@@ -255,8 +236,10 @@ def repeated_rate_outside(text, n, setting) -> float:
     return sum(v for g, v in c.items() if v > 1 and not any(stem(x) in setting for x in g)) / len(grams)
 
 
-def stem(w):
-    return w[:-1] if len(w) > 4 and w.endswith("s") and not w.endswith(("ss", "us")) else w  # "nervous" stays
+def crutch_skip(brief, details):
+    """Words never called crutch words: the brief's topic and the outline's recurring details. The one rule for both
+    the Checks report and the rewrite that cuts crutch words, so the report never lists a word the rewrite skipped."""
+    return topic_words(brief) | setting_words(*details)
 
 
 def topic_words(brief):
@@ -267,13 +250,13 @@ def topic_words(brief):
 def content_counts(text, skip=frozenset()):
     """Counter of the content words (5+ letters, no function words, none of the `skip` topic words) in the text: the
     one counter behind both crutch-word checks."""
-    return Counter(x for x in words(unmark(text)) if len(x) >= 5 and x not in STOP and stem(x) not in skip)
+    return Counter(x for x in spoken_words(text) if len(x) >= 5 and x not in STOP and stem(x) not in skip)
 
 
 def overused_words(text, ck, top=5, skip=frozenset()):
     """Content words that recur far more than natural prose does across a whole script: the crutch words a small
     model leans on ("heavy", "hum"). Returns [(word, count)], most frequent first."""
-    total = max(1, len(words(text)))
+    total = max(1, len(spoken_words(text)))
     found = [(k, v) for k, v in content_counts(text, skip).most_common(top * 3)
              if v >= ck["crowd_min"] and v / total >= ck["crowd_share"]]
     return found[:top]

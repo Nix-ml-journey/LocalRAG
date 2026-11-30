@@ -60,10 +60,8 @@ class FakeLLM:
         if stage == "polish":
             self.polished += 1
             return self.written[self.polished - 1]  # polish keeps the (already deduped) draft's repeats if any survive
-        if stage == "fit":  # a model that does not change the section
-            return prompt.split("Section to rewrite:\n", 1)[1].strip()
-        if stage == "revise":  # a model that does not fix anything
-            return prompt.split("Section to revise:\n", 1)[1].split("\n\nFix exactly", 1)[0].strip()
+        if stage in ("fit", "revise"):  # a model that does not change the section (read from the values, not the prompt)
+            return kw["vars"]["text"]
         if stage == "tracker":
             return "1: place=room; holding=nothing; with=nobody"
         if stage == "critic":
@@ -93,13 +91,21 @@ def ingest_cfg(tmp_path, state="s.json"):
     return cfg
 
 
+class OfflinePipeline(Pipeline):
+    """The test adapter at the model seam: like the real `_ask`, but the fake model also gets the template values
+    (`vars`), so it reads the section text from them instead of splitting the prompt on its wording."""
+
+    def _ask(self, stage, tpl_vars, tail="", **chat):
+        return self.llm.chat(self.prompt(stage, tpl_vars, tail), stage=stage, vars=tpl_vars, **chat)
+
+
 def make_pipeline(tmp_path, llm=None, retriever=None, banned=()):
     """An offline Pipeline that writes its output under tmp_path."""
     cfg = config.load()
     cfg["llm"]["parallel"] = 1
     cfg["checks"]["ending_candidates"] = 1  # the best-of-N ending has its own test
     cfg["paths"]["output_dir"] = str(tmp_path)
-    return Pipeline(cfg, retriever or FakeRetriever(), llm or FakeLLM(), banned=banned)
+    return OfflinePipeline(cfg, retriever or FakeRetriever(), llm or FakeLLM(), banned=banned)
 
 
 def write_script(p, genre="horror"):

@@ -13,6 +13,9 @@ The end of the story so far (do not repeat any of it):
 The current ending, which you will replace:
 <<ending>>
 
+Problems a reader found in the current ending (the new ending must not have them):
+<<problems>>
+
 Write a different ending of about <<target_words>> words, in first person and past tense. Rules:
 - Make the last image the planted thing above, shown once more with a new meaning. If it is "(none)", use the strongest object, sound or fact the story so far already showed.
 - Use only things the story so far already showed. Do not introduce a new object, person, place or fact, and do not end on a cliffhanger or on the narrator simply stopping. Never end with an unseen hand, figure or voice reaching for the narrator. Stay in first person to the last line.

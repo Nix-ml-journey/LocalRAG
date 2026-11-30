@@ -120,8 +120,13 @@ class Pipeline:
     # ---- helpers -------------------------------------------------------
     def _ask(self, stage, tpl_vars, tail="", **chat):
         """One model call: the `stage` template filled with `tpl_vars` (plus `tail`, text appended after it). The
-        stage name travels with the call."""
-        return self.llm.chat(prompts.stage(self.cfg, stage, self.banned, **tpl_vars) + tail, stage=stage, **chat)
+        stage name travels with the call. This is the model seam: the offline tests' adapter (tests/support.py)
+        overrides it to hand the fake model `tpl_vars` as well, so the fake never parses the prompt's wording."""
+        return self.llm.chat(self.prompt(stage, tpl_vars, tail), stage=stage, **chat)
+
+    def prompt(self, stage, tpl_vars, tail=""):
+        """The prompt text one call sends."""
+        return prompts.stage(self.cfg, stage, self.banned, **tpl_vars) + tail
 
     def _k(self):
         return max(1, round(self.cfg["retrieval"]["final_k"] * self.llm.scale()))  # shrink if ctx was reduced
@@ -182,7 +187,7 @@ class Pipeline:
                                 + (f" [narrator at: {b.place}]" if b.place else "")
                                 + (f" [planted here: {b.plant}]" if b.plant else "")
                                 + (f" [final image: {b.payoff}]" if b.payoff else "") for i, b in enumerate(beats))
-        details = [b.detail.split(":")[0].strip() for b in beats]
+        details = report.details_of(beats)
         story = Story(brief, g, narrator, total, minutes, hook, notes, outline_txt, details, beats[-1].payoff)
 
         sections = self.drafter.draft(story, beats, ledger, outline_txt, stage)
@@ -209,17 +214,18 @@ class Pipeline:
         pkg = self._json("package", dict(genre=slug, brief=brief, outline=outline_txt,
                                          excerpt=" ".join(script.split()[:500])), (0.7, 0.7),
                          _valid_package, max_tokens=800) or {}
+        measure = report.context(brief, beats, target_words=total, minutes=minutes, grounded=g.grounded,
+                                 refs=ledger.refs, cited_text=ledger.cited_text)
         rep = report.build(script, target_words=total, minutes=minutes, refs=ledger.refs, cited_text=ledger.cited_text,
                            grounded=g.grounded, banned=self.banned, cfg=self.cfg, notes=notes, brief=brief,
-                           details=details,
-                           setting=checks.setting_words(brief, *[f"{b.place} {b.sees} {b.detail}" for b in beats]))
+                           details=details, setting=report.setting_of(brief, beats))
         doc = report.Doc(brief, slug, minutes, narrator, pkg,
                          report.chapters([(b, checks.spoken_count(t)) for b, t in sections], rep.words,
                                          self.cfg["script"]["wpm"]),
                          ledger.used())
         md = report.render(doc, script, rep)
         trace = dict(brief=brief, outline=[asdict(b) for b in beats], drafted=[t for _, t in sections], refined=parts,
-                     notes=notes)
+                     notes=notes, measure=measure)  # measure: report.measure_saved can re-measure this script
         path = report.save(config.path(self.cfg, "output_dir"), slug, minutes, brief, md, trace)
         vram.log_stage("done")
         return {"path": path, "markdown": md, "stats": rep}

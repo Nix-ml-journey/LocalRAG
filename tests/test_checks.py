@@ -146,6 +146,8 @@ def test_unused_objects_lists_an_object_found_and_never_used():
     text = ("I noticed a set of brass keys on the floor. I walked on. The door opened. "
             "I held a flashlight and the flashlight shook.")
     assert logic.unused_objects(text) == ["keys"]
+    assert logic.unused_objects("I noticed the frantic marginalia immediately. I left.") == ["marginalia"]
+    assert logic.unused_objects("I noticed the jelly on the shelf. I left.") == ["jelly"]  # a noun may end in -ly
 
 
 def test_repeated_rate_outside_the_setting_ignores_the_burger_bun():
@@ -172,6 +174,14 @@ def test_new_in_ending_names_only_things_the_rest_of_the_script_never_mentions()
     cued = text.replace("I huddled", "[PAUSE] I huddled")  # a last line that opens with a cue still counts as the ending
     assert logic.new_in_ending(cued) == ["pinch", "stamp"]
     assert logic.new_in_ending(text + "\n\n[SFX: wind]") == ["pinch", "stamp"]  # a cue-only paragraph is not a paragraph
+    # the word after the noun is not the thing: "the lamp went dark" named "went", and a new "gate" behind it was missed
+    told = "I lit the lamp in the hall.\n\n"
+    assert logic.new_in_ending(told + "The lamp went dark. The logbook wasn't there.") == ["logbook"]
+    assert logic.new_in_ending(told + "My lamp swung toward the gate.") == ["gate"]
+    # the noun, not its adjective or a preposition after it; top=None counts all (a cap made 4 tie with 7)
+    assert logic.new_in_ending(told + "I felt the frantic pulse. The door outside shut.") == ["pulse", "door"]
+    many = told + "A bell, a gate, a rope, a well, a coin and a mask."
+    assert len(logic.new_in_ending(many)) == 4 and len(logic.new_in_ending(many, top=None)) == 6
 
 
 def test_outline_must_plant_the_final_image_early_and_the_outro_must_show_it():
@@ -258,3 +268,12 @@ def test_trim_tics_never_cuts_a_word_that_ends_its_clause_before_a_preposition()
     ck = {"trim_words": ["heavy"], "trim_keep": 0}
     assert checks.trim_tics("The cloth felt heavy in their grip and heavy on my arm.", ck) == \
         "The cloth felt heavy in their grip and heavy on my arm."
+
+
+def test_the_mark_label_is_no_spoken_word_in_any_count():
+    """repeated_rate and overused_words used words() without unmark, so every {{INVENTED: ...}} mark added "invented"
+    to the count while spoken_count left it out."""
+    marked = " ".join("{{INVENTED: The ship sailed on %d.}}" % i for i in range(6))
+    plain = " ".join("The ship sailed on %d." % i for i in range(6))
+    assert checks.repeated_rate(marked, 4) == checks.repeated_rate(plain, 4)
+    assert "invented" not in dict(checks.overused_words(marked * 3, {"crowd_min": 1, "crowd_share": 0.0}))
