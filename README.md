@@ -24,6 +24,8 @@ flowchart LR
 - **Guards:** repeated and retold paragraphs are removed, and the length is steered to within 5% of the target.
 - **Grounded history:** facts are tagged `[S#]` to their lore chunk, invented details are wrapped as `{{INVENTED: ...}}`, and a Verify step re-checks them.
 
+**Latest update:** genre folders such as `data/True Crime/` are now found by `--genre "true crime"`; only `lore_*` files count as lore; `write --hook` takes the hook text `hooks` printed; Verify says when it hit its 40-sentence limit; one unreadable file no longer stops `ingest`; packaging retries when the model returns titles or tags as text instead of a list. See the [guide](docs/guide.md).
+
 Details: [architecture](docs/architecture.md), [design decisions](docs/design-decisions.md) (what I tested and why), [guide](docs/guide.md) (commands, adding material, tuning).
 
 ## Results
@@ -46,7 +48,7 @@ Unedited excerpt (history, "The Mary Celeste", gemma4:12b; `{{INVENTED}}` marks 
 > {{INVENTED: The captain's log ended abruptly, leaving a haunting void in the official record.}}
 
 ## Quick start
-Needs Python 3.11 to 3.13 and [Ollama](https://ollama.com). **Data is not included:** put your own `.txt .md .docx .pdf .epub` files in `data/<genre>/` (for example `data/horror/`), name fact notes `lore_*.md`, and use only text you have the right to use.
+Needs Python 3.11 to 3.13 and [Ollama](https://ollama.com). **Data is not included:** put your own `.txt .md .docx .pdf .epub` files in `data/<genre>/` (for example `data/horror/`), name fact notes `lore_*.md` (with the underscore), and use only text you have the right to use.
 
 ```powershell
 .\setup.ps1                  # venv, CPU torch, requirements, ollama pull gemma4:12b

@@ -2,7 +2,7 @@
 
 ## Commands
 ```bash
-python cli.py ingest                                   # incremental: only new or changed files are re-indexed; an interrupted run resumes
+python cli.py ingest                                   # incremental: only new or changed files are re-indexed; an interrupted run resumes; a file it cannot read is skipped with a warning
 python cli.py hooks "A lighthouse keeper finds extra footprints" --genre horror
 python cli.py write "The lost colony of Roanoke" --genre history --minutes 10 --hook "<a hook printed by hooks>"   # or --hook 2: new hooks, use the 2nd
 python cli.py write "A tech finds the ship AI is lying" --genre sci-fi --style "wry, practical details" --minutes 5
@@ -13,10 +13,12 @@ python cli.py compare NAME_A NAME_B                    # which of two eval runs 
 python -m eval.lore_check data/history/lore_*.md       # before ingesting lore: garbled text, front matter, length, names and years seen once
 pip install -r requirements-dev.txt && python -m pytest tests   # model-free self-checks
 ```
+`--hook` takes the exact text `hooks` printed, so the script opens with the hook you read. A number (1-3) asks the model for three new hooks and uses that one, which is usually not the one an earlier `hooks` run showed; the hook used is printed before writing starts. `--ids` accepts spaces after the commas, and ids that match no brief stop the run with a message.
+
 Output goes to `output/<genre>-<min>min-<slug>-<MMDD-HHMMSS>.md` (a rerun never overwrites an earlier script): titles (5), thumbnail text (3), narration with `[PAUSE]` / `[SFX: …]` / `[B-ROLL: …]` (the `## Script` section is clean: no `[S#]` tags, no `{{INVENTED}}` braces, ready to record), estimated chapters, description, tags, sources, and a Checks section. Grounded genres end with a **Fact-check copy** that keeps every `[S#]` tag and `{{INVENTED}}` mark.
 
 ## Any genre
-`--genre` (or the UI box) takes any name: "sci-fi", "true crime", "romance"… The name is lower-cased and hyphenated (`True Crime` → `true-crime`).
+`--genre` (or the UI box) takes any name: "sci-fi", "true crime", "romance"… The name is lower-cased and hyphenated (`True Crime` → `true-crime`). Folder names under `data/` are normalised the same way, so `data/True Crime/` serves `--genre "true crime"`.
 - **Examples:** put files in `data/<name>/`, then `ingest`. No folder means no style examples, but it still works.
 - **Rules:** an optional `prompts/<name>.md`. Without it, `prompts/default.md` is used (a warning is logged).
 - **Fact-grounded genres** (true crime, science, biography): start the prompt file with `---\ngrounded: true\n---`. Facts then come only from `lore_*.md` notes, and invented details are marked `{{INVENTED: …}}`. `history.md` does this already.
@@ -26,11 +28,12 @@ Output goes to `output/<genre>-<min>min-<slug>-<MMDD-HHMMSS>.md` (a rerun never 
 ## Adding your material
 Drop files (`.txt .md .docx .pdf .epub .srt .vtt`) in `data/<genre>/`, then run `ingest`. A file straight in `data/` is skipped with a warning (the folder is the genre). Keep the original books outside `data/` (this project uses a gitignored `sources/` folder); one file per story or chapter gives better style examples than one file per book.
 - **Books:** EPUB chapters are read in reading order; Project Gutenberg headers and footers, PDF page numbers and line-break hyphens are removed automatically (poppler's `pdftotext` is used when it is on PATH). Scanned PDFs need OCR first.
-- **Past scripts** go to the style collection. Optional YAML front matter: `subgenre, tone, pov, views, retention`. Missing tags are filled once by the model (cached by file hash).
-- **Lore and facts:** name the file `lore_*.md` (or front matter `kind: lore`).
+- **Past scripts** go to the style collection. Optional YAML front matter: `subgenre, tone, pov, views, retention`. Missing tags are filled once by the model (cached by file hash). A `---` block that is not `key: value` lines (a `Chapter One` heading between two rules) is kept as text, not read as front matter.
+- **Lore and facts:** name the file `lore_*.md` (or front matter `kind: lore`). The underscore matters: `lorelei.txt` is a story, not lore. `eval.lore_check` uses the same rule.
 - **Hooks and endings:** `data/hooks/*.md`, blocks separated by a `---` line, first line `TYPE: hook` or `TYPE: ending`.
 - **Beats:** chunking uses `## Hook / Setup / Rising tension / Reveal / Climax / Aftermath / Outro` headings (or `[BEAT: climax]`). Without them, 300-500 token chunks with 15% overlap are used and beats are estimated from position.
 - Delete a file and the next `ingest` removes it from the index.
+- A file that cannot be read (broken YAML front matter, an encrypted or damaged PDF) is skipped with a warning and the rest are indexed; fix it and run `ingest` again.
 
 ## Customising
 - `config.yaml`: model, `num_ctx`, retrieval sizes, words per minute, `style:` targets (sentence length, `[PAUSE]` limit), and the `length:` and `checks:` thresholds the results were tuned with.
@@ -39,7 +42,7 @@ Drop files (`.txt .md .docx .pdf .epub .srt .vtt`) in `data/<genre>/`, then run 
 - Swap model: `ollama pull mistral-nemo`, then set `llm.model: mistral-nemo`. Models without thinking support are detected automatically.
 
 ## Fact-checking and quality checks
-Grounded genres take facts only from retrieved lore (`[S#]`); anything invented is wrapped as `{{INVENTED: …}}` and listed under Checks. After polishing, the Verify step asks the model YES or NO ("does the lore state this?") for every cited sentence and every sentence that names something without a citation (at most 40 checks); each NO becomes `{{INVENTED}}`. This reduces but cannot eliminate invention, and paraphrases can be mis-marked: fact-check before publishing. The lore notes are paraphrased from Wikipedia (each file's front matter names the source and check date), so verify them too.
+Grounded genres take facts only from retrieved lore (`[S#]`); anything invented is wrapped as `{{INVENTED: …}}` and listed under Checks. After polishing, the Verify step asks the model YES or NO ("does the lore state this?") for every cited sentence and every sentence that names something without a citation (at most 40 checks; when more were flagged, a bold note in Checks says how many near the end were not checked); each NO becomes `{{INVENTED}}`. This reduces but cannot eliminate invention, and paraphrases can be mis-marked: fact-check before publishing. The lore notes are paraphrased from Wikipedia (each file's front matter names the source and check date), so verify them too.
 
 Every output also reports:
 - word-count accuracy and average sentence length;
@@ -54,4 +57,4 @@ The weakest-section rewrite fixes tense, `[PAUSE]`, repeat and logic problems au
 To polish 2 sections at once, set the Ollama server variable `OLLAMA_NUM_PARALLEL=2` (PowerShell: `[Environment]::SetEnvironmentVariable("OLLAMA_NUM_PARALLEL","2","User")`, then restart Ollama) **and** `llm.parallel: 2` in `config.yaml` (peak GPU 11.8 → 13.3 GB). Undo with `SetEnvironmentVariable("OLLAMA_NUM_PARALLEL",$null,"User")`.
 
 ## VRAM troubleshooting
-Every stage logs VRAM and RAM and warns above 14.5 GB. On out-of-memory the LLM wrapper halves `num_ctx` (down to `llm.min_ctx`) and retries. If it still fails: lower `llm.num_ctx` (12288 or 8192), set `llm.keep_alive: 0`, close other GPU apps, or use a smaller model. Embeddings are CPU-only.
+Every pipeline stage (not every model call) logs VRAM and RAM and warns above 14.5 GB. On out-of-memory the LLM wrapper halves `num_ctx` (down to `llm.min_ctx`) and retries. If it still fails: lower `llm.num_ctx` (12288 or 8192), set `llm.keep_alive: 0`, close other GPU apps, or use a smaller model. Embeddings are CPU-only.
