@@ -68,7 +68,12 @@ class Ingest:
                 continue
             log.info("ingesting %s", rel)
             self.store.remove(rel)
-            if self._index_file(f, rel, h, state, llm_tag_fn):  # an untagged file stays "changed": next ingest retries
+            try:
+                ok = self._index_file(f, rel, h, state, llm_tag_fn)
+            except Exception as e:  # one broken file (encrypted PDF, bad front matter) must not stop the whole ingest
+                log.warning("skipping %s: could not read it (%s); fix it and ingest again", rel, e)
+                continue
+            if ok:  # an untagged file stays "changed": next ingest retries
                 state["files"][rel] = h
                 self._save(state)  # per file: an interrupted ingest resumes here instead of redoing everything
         self._prune(seen, state)

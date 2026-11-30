@@ -49,6 +49,14 @@ def _valid_outline(d):
     d["beats"] = [chunking.Beat.from_json(b) for b in d["beats"]]
 
 
+def _valid_package(d):
+    """The package JSON is usable when titles, thumbnails and tags are lists: a string "titles" rendered as one title
+    per letter."""
+    if not (isinstance(d["titles"], list) and d["titles"]) or \
+            not all(isinstance(d.get(k, []), list) for k in ("thumbnails", "tags")):
+        raise ValueError("titles, thumbnails and tags must be lists")
+
+
 def name_details(narrator, beats):
     """A beat whose detail is labelled "Detail 2: ..." takes the name of the narrator's second fixed detail, so the
     detail checks (returns, over-use) look for a real word instead of "detail". No model call."""
@@ -200,7 +208,7 @@ class Pipeline:
         stage("Packaging…")
         pkg = self._json("package", dict(genre=slug, brief=brief, outline=outline_txt,
                                          excerpt=" ".join(script.split()[:500])), (0.7, 0.7),
-                         lambda d: d["titles"], max_tokens=800) or {}  # a list or text answer raises here and is retried
+                         _valid_package, max_tokens=800) or {}
         rep = report.build(script, target_words=total, minutes=minutes, refs=ledger.refs, cited_text=ledger.cited_text,
                            grounded=g.grounded, banned=self.banned, cfg=self.cfg, notes=notes, brief=brief,
                            details=details,

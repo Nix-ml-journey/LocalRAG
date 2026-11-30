@@ -231,3 +231,25 @@ def test_only_lore_underscore_files_are_lore():
     assert kind_of("history/lore_roanoke.md", {}) == "lore"
     assert kind_of("horror/lorelei_night.txt", {}) == "scripts"
     assert kind_of("horror/notes.md", {"kind": "lore"}) == "lore"
+
+
+def test_one_unreadable_file_is_skipped_and_the_rest_is_ingested(tmp_path, monkeypatch):
+    from ragscript.store import Store
+    cfg = ingest_cfg(tmp_path)
+    (tmp_path / "data/horror").mkdir(parents=True)
+    (tmp_path / "data/horror/bad.md").write_text("---\ntitle: The: Ship\n---\nx", encoding="utf-8")  # broken YAML
+    (tmp_path / "data/horror/rule.md").write_text("---\nChapter One\n---\n" + "The tide came in. " * 80,
+                                                   encoding="utf-8")  # a heading between rules, not front matter
+    st = Store(cfg)
+    monkeypatch.setattr(st, "embed", lambda texts: [[1.0, 0.0] for _ in texts])
+    assert Ingest(st, cfg).run(lambda text: "{}")["scripts"] > 0
+    assert st.sources() == {"horror/rule.md"}
+
+
+def test_package_answers_must_hold_lists():
+    import pytest
+    from ragscript.pipeline import _valid_package
+    _valid_package({"titles": ["A"], "tags": ["x"]})
+    for bad in ({"titles": "The Ship"}, {"titles": []}, {"titles": ["A"], "tags": "ghost, sea"}):
+        with pytest.raises(ValueError):
+            _valid_package(bad)

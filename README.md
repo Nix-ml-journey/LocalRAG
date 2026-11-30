@@ -39,7 +39,7 @@ Measured on this machine (`num_ctx` 16384). Single runs; quality metrics swing a
 | Six briefs from the two biggest genres (horror `b01 b02 b10 b16`, fantasy `b06 b07`), 5 min | accuracy 98.0%, repeats 1.9% (0.6% outside the setting words), sentences 15.9 words; retrieval hit 5 of 6; my reader score 18.0 of 30 (range 17-21), in line with the first ten |
 | History 5-min script with Verify | 722 words (96.3%), repeats 4.3%, 14 sentences marked `{{INVENTED}}` |
 | Speed | about 2.5-7 min per 5-min script (about 1 more with the ending choice); decode-bound at ~40-45 tokens/s |
-| Offline tests (no GPU, no Ollama) | 121 pass, including an end-to-end repeat guard that fails if the dedupe is removed |
+| Offline tests (no GPU, no Ollama) | 123 pass, including an end-to-end repeat guard that fails if the dedupe is removed |
 
 Unedited excerpt (history, "The Mary Celeste", gemma4:12b; `{{INVENTED}}` marks claims the lore does not support, `[S1]` marks facts that do):
 > On December 4, 1872, the *Dei Gratia* spotted her sailing erratically in the Atlantic [S1]. No one answered their signals, and a boarding party found the ship completely deserted [S1].

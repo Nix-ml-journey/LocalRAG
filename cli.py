@@ -35,7 +35,7 @@ def main():
 
     if a.cmd == "eval":
         from eval.run_eval import run
-        ids = a.ids.split(",") if a.ids else None
+        ids = [x.strip() for x in a.ids.split(",") if x.strip()] if a.ids else None  # "b01, b02" works too
         return run(retrieval_only=a.retrieval_only, ids=ids, minutes=a.minutes, label=a.label)
     if a.cmd == "compare":
         from eval.run_eval import compare

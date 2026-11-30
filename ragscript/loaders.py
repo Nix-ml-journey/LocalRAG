@@ -95,7 +95,10 @@ def split_front_matter(text: str):
     m = _FM.match(text)
     if not m:
         return {}, text
-    return yaml.safe_load(m.group(1)) or {}, text[m.end():]
+    fm = yaml.safe_load(m.group(1))
+    if not isinstance(fm, dict):  # "---\nChapter One\n---" is a heading between rules, not front matter
+        return {}, text
+    return fm, text[m.end():]
 
 
 def load(p: Path):
