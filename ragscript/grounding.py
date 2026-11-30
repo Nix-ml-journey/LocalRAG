@@ -99,7 +99,8 @@ def mark_invented(script, flagged, is_supported, limit=12):
 
 
 def verify(script, cited_text, ask, limit=40):
-    """Wrap every unsupported sentence as {{INVENTED: ...}}. Returns (script, number marked).
+    """Wrap every unsupported sentence as {{INVENTED: ...}}. Returns (script, number marked, number left unchecked
+    because of `limit`).
 
     cited_text: {S number: lore chunk text}. ask(lore, sentence) -> the model's YES/NO answer, lore as sole evidence.
     Checked: sentences naming something with no citation, cited sentences whose numbers/quotes/names are missing from
@@ -112,4 +113,5 @@ def verify(script, cited_text, ask, limit=40):
         near = sorted(cited_text.values(), key=lambda t: -len(sw & set(words(t))))[:12]
         return not ask("\n\n".join(near), s).strip().upper().startswith("NO")  # an unclear answer leaves it alone
 
-    return mark_invented(script, flagged, supported, limit)
+    unchecked = max(0, len(dict.fromkeys(flagged)) - limit)
+    return (*mark_invented(script, flagged, supported, limit), unchecked)

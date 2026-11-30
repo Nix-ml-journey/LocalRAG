@@ -28,14 +28,19 @@ class Genre:
     grounded: bool  # facts must come from lore, invention is marked
 
 
+def slugify(name: str) -> str:
+    """The one genre normaliser: "True Crime" -> "true-crime". Ingest tags chunks with it and searches filter on it."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")  # also blocks path tricks like "../x"
+
+
 def known(cfg) -> list:
     """Genres that already have a data folder (hooks/ is the shared library, not a genre)."""
     d = config.path(cfg, "data_dir")
-    return sorted(p.name for p in d.iterdir() if p.is_dir() and p.name != "hooks") if d.exists() else []
+    return sorted({slugify(p.name) for p in d.iterdir() if p.is_dir() and p.name != "hooks"}) if d.exists() else []
 
 
 def load(cfg, name: str, style: str = "") -> Genre:
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")  # also blocks path tricks like "../x"
+    slug = slugify(name)
     if not slug:
         raise ValueError("genre must contain letters or digits")
     pdir = config.path(cfg, "prompts_dir")

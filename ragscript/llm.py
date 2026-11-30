@@ -4,8 +4,7 @@ import re
 
 import ollama
 
-from . import vram
-from .chunking import tokens
+from .chunking import tokens  # VRAM is logged per pipeline stage, not per call: nvidia-smi costs ~0.1-0.3 s a run
 
 log = logging.getLogger("ragscript")
 # Ollama's real OOM messages; broader words ("memory", "resource") also match unrelated errors
@@ -38,7 +37,6 @@ class LLM:
             try:
                 r = self.client.chat(model=self.c["model"], messages=[{"role": "user", "content": prompt}],
                                      options=opts, keep_alive=self.c["keep_alive"], **kw)
-                vram.log_stage("llm")
                 # prompt_eval_count counts only tokens NOT served from Ollama's prefix cache
                 out = getattr(r, "eval_count", 0) or 0
                 log.info("llm %-30r %5.1fs  in(new)=%s out=%s  %.0f tok/s", stage or prompt[:30],

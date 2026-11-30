@@ -22,8 +22,8 @@ OK_CHARS = set(string.punctuation) | set("“”‘’—–…°·½¼¾§")
 
 def check(text: str, name: str = "lore_x.md") -> dict:
     errors, warnings = [], []
-    if not name.lower().startswith("lore"):
-        errors.append(f"file name '{name}' does not start with 'lore', so it would be ingested as a story, not lore")
+    if not name.lower().startswith("lore_"):
+        errors.append(f"file name '{name}' does not start with 'lore_', so it would be ingested as a story, not lore")
     try:
         fm, body = loaders.split_front_matter(text)
     except yaml.YAMLError:

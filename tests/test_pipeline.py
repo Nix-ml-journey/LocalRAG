@@ -216,3 +216,18 @@ def test_a_file_straight_in_data_is_skipped_with_a_warning_not_indexed_under_its
     monkeypatch.setattr(st, "embed", lambda texts: [[1.0, 0.0] for _ in texts])
     Ingest(st, cfg).run(lambda text: "{}")
     assert st.sources() == {"horror/a.txt"} and "skipping stray.txt" in caplog.text
+
+
+def test_ingest_tags_a_genre_folder_with_the_slug_the_search_uses():
+    from ragscript import genre
+    from ragscript.ingest import file_meta
+    fm = {"subgenre": "x", "tone": "y", "pov": "z"}
+    meta, _ = file_meta("True Crime/case.txt", fm, "text", "h", {"tags": {}}, None)
+    assert meta["genre"] == genre.slugify("true crime") == "true-crime"
+
+
+def test_only_lore_underscore_files_are_lore():
+    from ragscript.ingest import kind_of
+    assert kind_of("history/lore_roanoke.md", {}) == "lore"
+    assert kind_of("horror/lorelei_night.txt", {}) == "scripts"
+    assert kind_of("horror/notes.md", {"kind": "lore"}) == "lore"

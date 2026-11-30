@@ -7,6 +7,7 @@ import logging
 import re
 
 from . import chunking, config, loaders, vram
+from .genre import slugify
 
 log = logging.getLogger("ragscript")
 TAG_KEYS = ("subgenre", "tone", "pov")
@@ -16,7 +17,7 @@ def kind_of(rel: str, fm: dict) -> str:
     parts = rel.split("/")
     if parts[0] == "hooks":
         return "hooks"
-    if fm.get("kind") == "lore" or parts[-1].lower().startswith("lore"):
+    if fm.get("kind") == "lore" or parts[-1].lower().startswith("lore_"):  # "lorelei.txt" is a story
         return "lore"
     return "scripts"
 
@@ -26,7 +27,8 @@ def file_meta(rel: str, fm: dict, text: str, h: str, state: dict, llm_fn):
     (cached by file hash). tagged=False means the tagger failed: the caller must not mark the file as ingested."""
     tagged = True
     parts = rel.split("/")
-    meta = {"genre": "any" if parts[0] == "hooks" else parts[0], "source": rel}
+    # the same slug `genre.load` searches with: data/True Crime/ must match --genre "true crime"
+    meta = {"genre": "any" if parts[0] == "hooks" else slugify(parts[0]), "source": rel}
     for k in TAG_KEYS + ("views", "retention"):
         if fm.get(k) is not None:
             meta[k] = fm[k]

@@ -42,8 +42,8 @@ def top_k(all_ranks):
 
 def pairs(dir_a, dir_b):
     """[(script in dir_a, script in dir_b)] for the same brief in two eval label folders under output/; the match is
-    the file name without its time stamp."""
-    key = lambda p: re.sub(r"-\d{4}-\d{6}$", "", p.stem)
+    the file name without its time stamp (and the "-2" counter report.save adds when two runs share a second)."""
+    key = lambda p: re.sub(r"-\d{4}-\d{6}(?:-\d+)?$", "", p.stem)
     found = [{key(p): p for p in sorted((config.ROOT / "output" / d).glob("*.md"))} for d in (dir_a, dir_b)]
     return [(found[0][k], found[1][k]) for k in found[0] if k in found[1]]
 
@@ -84,6 +84,8 @@ def run(retrieval_only=False, ids=None, minutes=None, label=None):
     stats.json to output/<label>/ (a quick regression run: `cli.py eval --ids b01,b03,b08 --minutes 5 --label x`)."""
     logging.basicConfig(level=logging.WARNING)
     briefs = [b for b in load_briefs() if not ids or b["id"] in ids]
+    if not briefs:
+        raise SystemExit(f"no brief in eval/briefs.yaml matches --ids {','.join(ids or [])} (ids look like b01)")
     pl = Pipeline.from_config()
     final_k = pl.cfg["retrieval"]["final_k"]
     dest = config.ROOT / "output" / label if label else None

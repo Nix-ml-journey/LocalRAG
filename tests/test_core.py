@@ -165,8 +165,16 @@ def test_mark_invented_never_nests():
 def test_verify_marks_only_what_the_model_rejects():
     lore = {1: "The Mary Celeste sailed in 1872 with 1701 barrels."}
     script = "She sailed in 1872 [S1]. The log ended mid-sentence [S1]."
-    out, n = grounding.verify(script, lore, lambda l, s: "NO" if "mid-sentence" in s else "YES")
-    assert n == 1 and "{{INVENTED: The log ended mid-sentence.}}" in out and "{{INVENTED: She" not in out
+    out, n, unchecked = grounding.verify(script, lore, lambda l, s: "NO" if "mid-sentence" in s else "YES")
+    assert n == 1 and unchecked == 0
+    assert "{{INVENTED: The log ended mid-sentence.}}" in out and "{{INVENTED: She" not in out
+
+
+def test_verify_reports_sentences_it_did_not_reach():
+    lore = {1: "The Mary Celeste sailed in 1872."}
+    script = " ".join(f"Fact number {i} [S1]." for i in range(5))
+    _, n, unchecked = grounding.verify(script, lore, lambda l, s: "NO", limit=3)
+    assert n == 3 and unchecked == 2
 
 
 def test_source_ledger_numbers_and_reports_sources():

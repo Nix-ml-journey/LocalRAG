@@ -20,7 +20,9 @@ def main():
         p.add_argument("--style", default="", help='optional style notes, e.g. "dry humour, short sentences"')
         if name == "write":
             p.add_argument("--minutes", type=int, choices=DURATIONS, default=10)
-            p.add_argument("--hook", type=int, choices=(1, 2, 3), default=1, help="which of the 3 hooks to use (1-3)")
+            p.add_argument("--hook", default="1",
+                           help="the hook text printed by `hooks` (paste it in quotes), or 1-3 to generate new hooks "
+                                "and use that one")
     e = sub.add_parser("eval")
     e.add_argument("--retrieval-only", action="store_true")
     e.add_argument("--ids", help="comma-separated brief ids from eval/briefs.yaml, e.g. b01,b03 (default: all)")
@@ -45,8 +47,12 @@ def main():
         for i, h in enumerate(pl.hooks(a.brief, a.genre, a.style), 1):
             print(f"\n{i}. {h}")
     else:
-        hooks = pl.hooks(a.brief, a.genre, a.style)
-        r = pl.write(a.brief, a.genre, a.minutes, hooks[min(a.hook, len(hooks)) - 1], a.style)
+        hook = a.hook.strip()
+        if hook in ("1", "2", "3"):  # a number regenerates hooks, so it is not the one an earlier `hooks` run showed
+            hooks = pl.hooks(a.brief, a.genre, a.style)
+            hook = hooks[min(int(hook), len(hooks)) - 1]
+        print(f"Hook: {hook}\n")
+        r = pl.write(a.brief, a.genre, a.minutes, hook, a.style)
         print(f"\nSaved {r['path']}  ({r['stats'].words}/{r['stats'].target_words} words)")
 
 

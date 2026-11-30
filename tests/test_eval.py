@@ -64,3 +64,23 @@ def test_the_brief_of_a_saved_script_comes_from_its_trace_else_from_its_title(tm
     without.write_text("# Another Title\n\nbody", encoding="utf-8")
     (tmp_path / "output" / "horror-5min-a-1119-070334.trace.json").write_text(_json.dumps({"brief": "the real brief"}))
     assert run_eval._brief_of(with_trace) == "the real brief" and run_eval._brief_of(without) == "Another Title"
+
+
+def test_eval_with_unknown_ids_stops_with_a_message_instead_of_dividing_by_zero():
+    import sys
+    import pytest
+    sys.path.insert(0, str(config.ROOT))
+    from eval.run_eval import run
+    with pytest.raises(SystemExit, match="no brief"):
+        run(retrieval_only=True, ids=["b1"])
+
+
+def test_compare_pairs_a_script_saved_with_a_same_second_counter(tmp_path, monkeypatch):
+    import sys
+    sys.path.insert(0, str(config.ROOT))
+    import eval.run_eval as ev
+    for d, name in (("a", "horror-5min-x-1120-213612.md"), ("b", "horror-5min-x-1121-101010-2.md")):
+        (tmp_path / "output" / d).mkdir(parents=True)
+        (tmp_path / "output" / d / name).write_text("x")
+    monkeypatch.setattr(ev.config, "ROOT", tmp_path)
+    assert len(ev.pairs("a", "b")) == 1

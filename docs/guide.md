@@ -4,7 +4,7 @@
 ```bash
 python cli.py ingest                                   # incremental: only new or changed files are re-indexed; an interrupted run resumes
 python cli.py hooks "A lighthouse keeper finds extra footprints" --genre horror
-python cli.py write "The lost colony of Roanoke" --genre history --minutes 10 --hook 2
+python cli.py write "The lost colony of Roanoke" --genre history --minutes 10 --hook "<a hook printed by hooks>"   # or --hook 2: new hooks, use the 2nd
 python cli.py write "A tech finds the ship AI is lying" --genre sci-fi --style "wry, practical details" --minutes 5
 python app.py                                          # Gradio UI at http://127.0.0.1:7860
 python cli.py eval [--retrieval-only]                  # the 17 briefs in eval/briefs.yaml; a full run adds the script metrics

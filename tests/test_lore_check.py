@@ -18,7 +18,8 @@ def test_good_note_has_no_errors():
 
 
 def test_each_problem_is_flagged():
-    assert any("start with 'lore'" in e for e in check(FM + BODY, "mary_celeste.md")["errors"])
+    assert any("start with 'lore_'" in e for e in check(FM + BODY, "mary_celeste.md")["errors"])
+    assert check(FM + BODY, "lorelei.md")["errors"]  # same rule as ingest: only lore_* is lore
     assert any("no front-matter" in e for e in check(BODY, "lore_x.md")["errors"])
     assert any("not valid YAML" in e for e in check("---\ntopic: [unclosed\n---\n" + BODY, "lore_x.md")["errors"])
     assert any("garbled" in e for e in check(FM + BODY + " Captain Briggs� sailed", "lore_x.md")["errors"])

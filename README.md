@@ -39,7 +39,7 @@ Measured on this machine (`num_ctx` 16384). Single runs; quality metrics swing a
 | Six briefs from the two biggest genres (horror `b01 b02 b10 b16`, fantasy `b06 b07`), 5 min | accuracy 98.0%, repeats 1.9% (0.6% outside the setting words), sentences 15.9 words; retrieval hit 5 of 6; my reader score 18.0 of 30 (range 17-21), in line with the first ten |
 | History 5-min script with Verify | 722 words (96.3%), repeats 4.3%, 14 sentences marked `{{INVENTED}}` |
 | Speed | about 2.5-7 min per 5-min script (about 1 more with the ending choice); decode-bound at ~40-45 tokens/s |
-| Offline tests (no GPU, no Ollama) | 116 pass, including an end-to-end repeat guard that fails if the dedupe is removed |
+| Offline tests (no GPU, no Ollama) | 121 pass, including an end-to-end repeat guard that fails if the dedupe is removed |
 
 Unedited excerpt (history, "The Mary Celeste", gemma4:12b; `{{INVENTED}}` marks claims the lore does not support, `[S1]` marks facts that do):
 > On December 4, 1872, the *Dei Gratia* spotted her sailing erratically in the Atlantic [S1]. No one answered their signals, and a boarding party found the ship completely deserted [S1].
@@ -57,7 +57,7 @@ Linux: `bash setup.sh && source .venv/bin/activate`. bge-m3 (~2 GB) downloads on
 ```bash
 python cli.py ingest                                   # index data/ (incremental)
 python cli.py hooks "A lighthouse keeper finds extra footprints" --genre horror
-python cli.py write "The lost colony of Roanoke" --genre history --minutes 10 --hook 2
+python cli.py write "The lost colony of Roanoke" --genre history --minutes 10 --hook "<a hook printed by hooks>"   # or --hook 2: new hooks, use the 2nd
 python app.py                                          # Gradio UI at http://127.0.0.1:7860
 python cli.py eval --ids b01,b03,b08 --minutes 5 --label NAME   # quick regression on 3 briefs
 python cli.py compare NAME_A NAME_B                    # which of two eval runs is better (pairwise judge)

@@ -189,10 +189,13 @@ class Pipeline:
             script = re.sub(r"[ \t]*\[S\d+\]", "", script)
         if g.grounded and ledger.cited_text:
             stage("Verifying…")
-            script, marked = grounding.verify(script, ledger.cited_text, lambda lore, sent: self._ask(
+            script, marked, unchecked = grounding.verify(script, ledger.cited_text, lambda lore, sent: self._ask(
                 "verify", dict(lore=lore, sentence=sent), temperature=0.0, max_tokens=5))
             if marked:
                 notes.append(f"Verify step marked {marked} unsupported sentence(s) as INVENTED.")
+            if unchecked:
+                notes.append(f"**Verify hit its limit: {unchecked} flagged sentence(s) near the end were NOT checked; "
+                             "fact-check them by hand.**")
 
         stage("Packaging…")
         pkg = self._json("package", dict(genre=slug, brief=brief, outline=outline_txt,
